@@ -43,9 +43,44 @@ class CurriculumTemplateViewSet(viewsets.ReadOnlyModelViewSet):
         """Force curriculum template seed (fixture + programmatic fallback)."""
         from apps.core.platform_seed import ensure_curriculum_templates
         result = ensure_curriculum_templates()
+        if str(result.get("status", "")).startswith("error:"):
+            return Response({"seed": result}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         qs = Curriculum.objects.filter(is_template=True, is_active=True)
         data = CurriculumTemplateSerializer(qs, many=True).data
         return Response({"seed": result, "count": len(data), "results": data})
+
+
+class PublicSetupTemplatesView(APIView):
+    """Return shared grade and department options for initial school setup."""
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        from apps.core.platform_seed import ensure_curriculum_templates
+
+        seed_result = ensure_curriculum_templates()
+        if str(seed_result.get("status", "")).startswith("error:"):
+            return Response(
+                {"detail": "Could not ensure academic setup templates.", "seed": seed_result},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
+        curriculum = get_object_or_404(
+            Curriculum,
+            pk=request.query_params.get("curriculum"),
+            is_template=True,
+            is_active=True,
+        )
+        grade_levels = GradeLevel.objects.filter(
+            curriculum=curriculum,
+            school__isnull=True,
+        ).order_by("order", "name")
+        departments = Department.objects.filter(
+            school__isnull=True,
+        ).order_by("name")
+        return Response({
+            "grade_levels": GradeLevelLiteSerializer(grade_levels, many=True).data,
+            "departments": DepartmentSerializer(departments, many=True).data,
+        })
 
 
 class CurriculumViewSet(viewsets.ModelViewSet):

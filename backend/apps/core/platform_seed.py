@@ -3,6 +3,7 @@ Idempotent platform bootstrap for production (Deplexo + Neon, etc.).
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 from typing import Any
@@ -24,7 +25,7 @@ def _fixture_path() -> str:
 
 
 def _seed_templates_programmatically() -> int:
-    """Create core Kenyan templates if fixture cannot load."""
+    """Ensure built-in curriculum templates, their levels, and departments."""
     from apps.academics.models import Curriculum, GradeLevel, Department
 
     templates = [
@@ -50,47 +51,81 @@ def _seed_templates_programmatically() -> int:
             ],
         },
         {
-            "name": "Kenya 8-4-4 System",
+            "name": "Kenya 8-4-4 (Legacy)",
             "short_code": "KE-844",
-            "description": "Primary Standard 1–8 and Secondary Form 1–4",
+            "description": "Primary Class 1–8 and Secondary Form 1–4",
             "grades": [
-                ("Standard 1", "Std1", 1, "PRIMARY"),
-                ("Standard 2", "Std2", 2, "PRIMARY"),
-                ("Standard 3", "Std3", 3, "PRIMARY"),
-                ("Standard 4", "Std4", 4, "PRIMARY"),
-                ("Standard 5", "Std5", 5, "PRIMARY"),
-                ("Standard 6", "Std6", 6, "PRIMARY"),
-                ("Standard 7", "Std7", 7, "PRIMARY"),
-                ("Standard 8", "Std8", 8, "PRIMARY"),
+                ("Class 1", "C1", 1, "PRIMARY"),
+                ("Class 2", "C2", 2, "PRIMARY"),
+                ("Class 3", "C3", 3, "PRIMARY"),
+                ("Class 4", "C4", 4, "PRIMARY"),
+                ("Class 5", "C5", 5, "PRIMARY"),
+                ("Class 6", "C6", 6, "PRIMARY"),
+                ("Class 7", "C7", 7, "PRIMARY"),
+                ("Class 8", "C8", 8, "PRIMARY"),
                 ("Form 1", "F1", 9, "SENIOR"),
                 ("Form 2", "F2", 10, "SENIOR"),
                 ("Form 3", "F3", 11, "SENIOR"),
                 ("Form 4", "F4", 12, "SENIOR"),
             ],
         },
+        {
+            "name": "Tanzania National Curriculum",
+            "short_code": "TZ-NAT",
+            "description": "7-4-2-3 system (Primary 7yrs + O-Level 4yrs + A-Level 2yrs)",
+            "grades": [
+                *((f"Standard {i}", f"Std{i}", i, "PRIMARY") for i in range(1, 8)),
+                *((f"Form {i}", f"F{i}", i + 7, "SENIOR") for i in range(1, 7)),
+            ],
+        },
+        {
+            "name": "Uganda National Curriculum",
+            "short_code": "UG-NAT",
+            "description": "7-4-2 system (Primary 7yrs + O-Level 4yrs + A-Level 2yrs)",
+            "grades": [
+                *((f"Primary {i}", f"P{i}", i, "PRIMARY") for i in range(1, 8)),
+                *((f"Senior {i}", f"S{i}", i + 7, "SENIOR") for i in range(1, 7)),
+            ],
+        },
     ]
 
-    created = 0
     for spec in templates:
-        curr, was_created = Curriculum.objects.get_or_create(
-            name=spec["name"],
-            school=None,
-            defaults={
-                "short_code": spec["short_code"],
-                "description": spec["description"],
-                "is_active": True,
-                "is_template": True,
-            },
-        )
-        if was_created:
-            created += 1
+        curr = Curriculum.objects.filter(
+            school__isnull=True,
+            is_template=True,
+            short_code=spec["short_code"],
+        ).first()
+        was_created = False
+        if curr is None:
+            curr, _ = Curriculum.objects.get_or_create(
+                name=spec["name"],
+                school=None,
+                defaults={
+                    "short_code": spec["short_code"],
+                    "description": spec["description"],
+                    "is_active": True,
+                    "is_template": True,
+                },
+            )
+        fields_to_update = []
         if not curr.is_template:
             curr.is_template = True
-            curr.school = None
+            fields_to_update.append("is_template")
+        if not curr.is_active:
             curr.is_active = True
-            curr.save(update_fields=["is_template", "school", "is_active"])
+            fields_to_update.append("is_active")
+        if fields_to_update:
+            curr.save(update_fields=fields_to_update)
 
+        existing_grade_names = set(
+            GradeLevel.objects.filter(
+                curriculum=curr,
+                school__isnull=True,
+            ).values_list("name", flat=True)
+        )
         for name, short, order, level in spec["grades"]:
+            if name in existing_grade_names:
+                continue
             GradeLevel.objects.get_or_create(
                 curriculum=curr,
                 name=name,
@@ -102,49 +137,133 @@ def _seed_templates_programmatically() -> int:
                     "education_level": level,
                 },
             )
+            existing_grade_names.add(name)
 
-    for dept_name in [
+    default_departments = [
         "Languages",
         "Mathematics",
         "Sciences",
         "Humanities",
         "Technical & Applied",
         "Creative Arts",
-    ]:
-        Department.objects.get_or_create(name=dept_name, school=None, curriculum=None)
+    ]
+    existing_departments = set(
+        Department.objects.filter(
+            name__in=default_departments,
+            school__isnull=True,
+        ).values_list("name", flat=True)
+    )
+    for dept_name in default_departments:
+        if dept_name not in existing_departments:
+            Department.objects.create(
+                name=dept_name,
+                school=None,
+                curriculum=None,
+            )
 
     return Curriculum.objects.filter(is_template=True).count()
+
+
+def _seed_missing_fixture_grade_levels() -> int:
+    """Restore missing grade levels for curricula shipped in the fixture."""
+    from apps.academics.models import Curriculum, GradeLevel
+
+    path = _fixture_path()
+    if not os.path.exists(path):
+        return 0
+
+    with open(path, encoding="utf-8") as fixture_file:
+        fixture = json.load(fixture_file)
+
+    fixture_curricula = {
+        item["pk"]: item["fields"]
+        for item in fixture
+        if item.get("model") == "academics.curriculum"
+    }
+    templates_by_code = {
+        curriculum.short_code: curriculum
+        for curriculum in Curriculum.objects.filter(
+            school__isnull=True,
+            is_template=True,
+        )
+    }
+    existing_grade_names: dict[int, set[str]] = {}
+    for curriculum_id, grade_name in GradeLevel.objects.filter(
+        curriculum__in=templates_by_code.values(),
+        school__isnull=True,
+    ).values_list("curriculum_id", "name"):
+        existing_grade_names.setdefault(curriculum_id, set()).add(grade_name)
+    created = 0
+
+    for item in fixture:
+        if item.get("model") != "academics.gradelevel":
+            continue
+
+        fields = item["fields"]
+        template_fields = fixture_curricula.get(fields["curriculum"])
+        if not template_fields:
+            continue
+        curriculum = templates_by_code.get(template_fields.get("short_code"))
+        if not curriculum:
+            continue
+        curriculum_grade_names = existing_grade_names.setdefault(curriculum.id, set())
+        if fields["name"] in curriculum_grade_names:
+            continue
+
+        _, was_created = GradeLevel.objects.get_or_create(
+            curriculum=curriculum,
+            school=None,
+            name=fields["name"],
+            defaults={
+                "short_name": fields.get("short_name", ""),
+                "order": fields.get("order", 0),
+                "code": fields.get("code", ""),
+                "education_level": fields.get("education_level", "PRIMARY"),
+            },
+        )
+        created += int(was_created)
+        curriculum_grade_names.add(fields["name"])
+
+    return created
 
 
 def ensure_curriculum_templates() -> dict[str, Any]:
     from apps.academics.models import Curriculum
 
     existing = Curriculum.objects.filter(is_template=True, is_active=True).count()
-    if existing > 0:
-        return {"templates": existing, "loaded": False, "status": "already_present"}
+    status = "already_present"
+    if existing == 0:
+        path = _fixture_path()
+        if os.path.exists(path):
+            try:
+                call_command("loaddata", path, verbosity=0, ignorenonexistent=True)
+            except Exception:
+                logger.exception("Curriculum fixture load failed")
 
-    path = _fixture_path()
-    if os.path.exists(path):
-        try:
-            call_command("loaddata", path, verbosity=0, ignorenonexistent=True)
-        except Exception as exc:
-            logger.exception("Curriculum fixture load failed: %s", exc)
+        if Curriculum.objects.filter(is_template=True, is_active=True).exists():
+            status = "fixture"
 
-    count = Curriculum.objects.filter(is_template=True, is_active=True).count()
-    if count > 0:
-        return {"templates": count, "loaded": True, "status": "fixture"}
-
-    # Fallback: pure Python seed (always works on Neon)
+    # Also repair missing built-in grade levels and departments when curricula
+    # already exist, since the fixture does not contain department records.
     try:
-        count = _seed_templates_programmatically()
-        return {
-            "templates": count,
-            "loaded": count > 0,
-            "status": "programmatic" if count else "failed",
-        }
+        _seed_missing_fixture_grade_levels()
+        _seed_templates_programmatically()
     except Exception as exc:
         logger.exception("Programmatic curriculum seed failed: %s", exc)
-        return {"templates": 0, "loaded": False, "status": f"error: {exc}"}
+        return {
+            "templates": Curriculum.objects.filter(is_template=True, is_active=True).count(),
+            "loaded": False,
+            "status": f"error: {exc}",
+        }
+
+    if status == "already_present":
+        status = "ensured" if existing else "programmatic"
+
+    return {
+        "templates": Curriculum.objects.filter(is_template=True, is_active=True).count(),
+        "loaded": status != "already_present",
+        "status": status,
+    }
 
 
 def ensure_modules() -> dict[str, Any]:

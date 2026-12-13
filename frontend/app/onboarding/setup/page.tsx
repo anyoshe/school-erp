@@ -124,6 +124,8 @@ function SetupWizardContent() {
   const [curriculumTemplates, setCurriculumTemplates] = useState<CurriculumTemplate[]>([]);
   const [gradeLevels, setGradeLevels] = useState<GradeLevelTemplate[]>([]);
   const [departments, setDepartments] = useState<DepartmentTemplate[]>([]);
+  const [structureLoadError, setStructureLoadError] = useState<string | null>(null);
+  const [structureRetryCount, setStructureRetryCount] = useState(0);
 
   const [formData, setFormData] = useState<FormData>({
     schoolName: "",
@@ -207,42 +209,49 @@ function SetupWizardContent() {
   useEffect(() => {
     if (!formData.selectedCurriculumId) return;
 
+    const controller = new AbortController();
     const fetchStructure = async () => {
+      setStructureLoadError(null);
+      setGradeLevels([]);
+      setDepartments([]);
+      setFormData((prev) => ({
+        ...prev,
+        selectedGradeLevelIds: [],
+        selectedDepartmentIds: [],
+      }));
       try {
         setIsLoading(true);
 
-        // 1. Grade levels for selected curriculum (templates only)
-        const glRes = await api.get("/academics/grade-levels/", {
-          params: { curriculum: formData.selectedCurriculumId, school__isnull: true },
+        const res = await publicApi.get("/academics/public/setup-templates/", {
+          params: { curriculum: formData.selectedCurriculumId },
+          signal: controller.signal,
         });
-        const fetchedGrades = asApiList(glRes.data);
+        const fetchedGrades = asApiList(res.data?.grade_levels);
         setGradeLevels(fetchedGrades);
-        // Pre-select all by default
         setFormData((prev) => ({
           ...prev,
           selectedGradeLevelIds: fetchedGrades.map((g: any) => g.id),
         }));
 
-        // 2. All global departments
-        const depRes = await api.get("/academics/departments/", {
-          params: { school__isnull: true },
-        });
-        const fetchedDepts = asApiList(depRes.data);
+        const fetchedDepts = asApiList(res.data?.departments);
         setDepartments(fetchedDepts);
-        // Pre-select all by default
         setFormData((prev) => ({
           ...prev,
           selectedDepartmentIds: fetchedDepts.map((d: any) => d.id),
         }));
       } catch (err) {
-        toast.error("Failed to load grade levels or departments");
-        console.error(err);
+        if (!controller.signal.aborted) {
+          setStructureLoadError("Could not load grade levels and departments. Please retry.");
+          toast.error("Failed to load grade levels or departments");
+          console.error(err);
+        }
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     };
     fetchStructure();
-  }, [formData.selectedCurriculumId]);
+    return () => controller.abort();
+  }, [formData.selectedCurriculumId, structureRetryCount]);
 
   const updateForm = <K extends keyof FormData>(key: K, value: FormData[K]) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
@@ -868,40 +877,60 @@ function SetupWizardContent() {
                   </div>
                 ) : (
                   <>
+                    {structureLoadError && (
+                      <div role="alert" className="flex items-center justify-between gap-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                        <span>{structureLoadError}</span>
+                        <button
+                          type="button"
+                          className="shrink-0 font-semibold underline"
+                          onClick={() => setStructureRetryCount((count) => count + 1)}
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
                     {/* Grade Levels */}
                     <div>
                       <label className="block text-sm font-semibold mb-4">Grade / Form Levels</label>
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                        {gradeLevels.map((level) => (
-                          <label key={level.id} className="flex items-center gap-3 p-4 border rounded-xl hover:bg-gray-50 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={formData.selectedGradeLevelIds.includes(level.id)}
-                              onChange={() => toggleGradeLevel(level.id)}
-                              className="w-5 h-5 text-teal-700"
-                            />
-                            <span className="font-medium">{level.name}</span>
-                          </label>
-                        ))}
-                      </div>
+                      {gradeLevels.length === 0 ? (
+                        <p className="text-sm text-gray-500">No grade levels are available for this curriculum.</p>
+                      ) : (
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                          {gradeLevels.map((level) => (
+                            <label key={level.id} className="flex items-center gap-3 p-4 border rounded-xl hover:bg-gray-50 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={formData.selectedGradeLevelIds.includes(level.id)}
+                                onChange={() => toggleGradeLevel(level.id)}
+                                className="w-5 h-5 text-teal-700"
+                              />
+                              <span className="font-medium">{level.name}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     {/* Departments */}
                     <div>
                       <label className="block text-sm font-semibold mb-4">Departments</label>
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                        {departments.map((dept) => (
-                          <label key={dept.id} className="flex items-center gap-3 p-4 border rounded-xl hover:bg-gray-50 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={formData.selectedDepartmentIds.includes(dept.id)}
-                              onChange={() => toggleDepartment(dept.id)}
-                              className="w-5 h-5 text-teal-700"
-                            />
-                            <span className="font-medium">{dept.name}</span>
-                          </label>
-                        ))}
-                      </div>
+                      {departments.length === 0 ? (
+                        <p className="text-sm text-gray-500">No departments are currently available.</p>
+                      ) : (
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                          {departments.map((dept) => (
+                            <label key={dept.id} className="flex items-center gap-3 p-4 border rounded-xl hover:bg-gray-50 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={formData.selectedDepartmentIds.includes(dept.id)}
+                                onChange={() => toggleDepartment(dept.id)}
+                                className="w-5 h-5 text-teal-700"
+                              />
+                              <span className="font-medium">{dept.name}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </>
                 )}
