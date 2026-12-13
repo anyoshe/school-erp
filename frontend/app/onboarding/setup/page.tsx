@@ -266,9 +266,15 @@ function SetupWizardContent() {
   };
 
   const nextStep = () => {
+    // Curriculum step: prefer a selection, but never trap the user if templates failed to load
     if (currentStep === 2 && !formData.selectedCurriculumId) {
-      toast.error("Please select a curriculum");
-      return;
+      if (curriculumTemplates.length > 0) {
+        toast.error("Please select a curriculum, or wait for templates to load");
+        return;
+      }
+      toast.message("Continuing without a curriculum template", {
+        description: "You can add grades later under Academics.",
+      });
     }
     if (currentStep < steps.length - 1) {
       setCurrentStep((prev) => prev + 1);
@@ -764,24 +770,41 @@ function SetupWizardContent() {
                       You can still continue setup. Add grade levels later under{" "}
                       <strong>Academics</strong>.
                     </p>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          const res = await api.get("/academics/curriculum-templates/");
-                          const list = asApiList(res.data);
-                          setCurriculumTemplates(list);
-                          if (list.length === 0) {
-                            toast.error("Still no templates. Continue and set grades in Academics.");
+                    <div className="flex flex-wrap justify-center gap-3">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            // Trigger backend seed, then reload
+                            await api.post("/academics/curriculum-templates/ensure-seed/").catch(() => null);
+                            const res = await api.get("/academics/curriculum-templates/");
+                            const list = asApiList(res.data);
+                            setCurriculumTemplates(list);
+                            if (list.length === 0) {
+                              toast.error("Still no templates. Use Continue without template.");
+                            } else {
+                              toast.success(`${list.length} curriculum option(s) loaded`);
+                            }
+                          } catch {
+                            toast.error("Could not reload templates");
                           }
-                        } catch {
-                          toast.error("Could not reload templates");
-                        }
-                      }}
-                      className="inline-flex items-center justify-center rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
-                    >
-                      Retry loading templates
-                    </button>
+                        }}
+                        className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
+                        style={{ backgroundColor: "#0F766E", color: "#fff" }}
+                      >
+                        Retry loading templates
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          toast.message("Continuing without curriculum template");
+                          setCurrentStep((s) => s + 1);
+                        }}
+                        className="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-900"
+                      >
+                        Continue without template
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">

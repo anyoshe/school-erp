@@ -38,6 +38,15 @@ class CurriculumTemplateViewSet(viewsets.ReadOnlyModelViewSet):
                 print(f"[templates] auto-seed failed: {e}")
         return qs
 
+    @action(detail=False, methods=["post"], url_path="ensure-seed")
+    def ensure_seed(self, request):
+        """Force curriculum template seed (fixture + programmatic fallback)."""
+        from apps.core.platform_seed import ensure_curriculum_templates
+        result = ensure_curriculum_templates()
+        qs = Curriculum.objects.filter(is_template=True, is_active=True)
+        data = CurriculumTemplateSerializer(qs, many=True).data
+        return Response({"seed": result, "count": len(data), "results": data})
+
 
 class CurriculumViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
