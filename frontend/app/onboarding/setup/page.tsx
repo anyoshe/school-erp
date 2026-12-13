@@ -1142,43 +1142,62 @@ function SetupWizardContent() {
                 </div>
 
                 <button
+                  type="button"
                   onClick={handleComplete}
                   disabled={isLoading}
-                  className="mt-10 px-10 py-4 bg-teal-700 hover:bg-teal-800 text-white text-lg font-semibold rounded-xl shadow-md disabled:opacity-70 transition-all inline-flex items-center justify-center gap-3 mx-auto"
+                  aria-label="Finish setup and go to dashboard"
+                  className="mt-10 px-10 py-4 text-lg font-semibold rounded-xl shadow-md disabled:opacity-70 transition-all inline-flex items-center justify-center gap-3 mx-auto"
+                  style={{ backgroundColor: "#0F766E", color: "#ffffff", border: "none" }}
                 >
-                  {isLoading ? "Finalizing..." : "Go to Dashboard"}
-                  <ChevronRight className="w-6 h-6" />
+                  <span style={{ color: "#ffffff", fontWeight: 700 }}>
+                    {isLoading ? "Finalizing..." : "Finish setup"}
+                  </span>
+                  <ChevronRight className="w-6 h-6" style={{ color: "#ffffff" }} />
                 </button>
               </div>
             )}
           </motion.div>
         </AnimatePresence>
 
-        {/* Navigation Buttons — explicit teal so labels never wash out */}
+        {/* Navigation — inline colors so text never disappears without Tailwind */}
         {currentStep < steps.length - 1 && (
           <div className="mt-10 flex flex-col-reverse sm:flex-row justify-between gap-3">
             <button
               type="button"
               onClick={prevStep}
               disabled={currentStep === 0 || isLoading}
-              className="px-6 py-3 text-gray-800 font-semibold rounded-xl border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+              aria-label="Back"
+              className="px-6 py-3 font-semibold rounded-xl border disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
+              style={{
+                backgroundColor: "#ffffff",
+                color: "#1f2937",
+                borderColor: "#d1d5db",
+              }}
             >
-              <ChevronLeft className="w-5 h-5" />
-              Back
+              <ChevronLeft className="w-5 h-5" style={{ color: "#1f2937" }} />
+              <span style={{ color: "#1f2937", fontWeight: 600 }}>Back</span>
             </button>
 
             <button
               type="button"
               onClick={nextStep}
               disabled={isLoading}
-              className="px-8 py-3 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-xl shadow-md disabled:opacity-70 inline-flex items-center justify-center gap-2"
+              aria-label="Next step"
+              className="px-8 py-3 font-semibold rounded-xl shadow-md disabled:opacity-70 inline-flex items-center justify-center gap-2"
+              style={{
+                backgroundColor: "#0F766E",
+                color: "#ffffff",
+                border: "none",
+              }}
             >
-              {isLoading
-                ? "Please wait…"
-                : currentStep === steps.length - 2
-                  ? "Go to finish"
-                  : "Next step"}
-              <ChevronRight className="w-5 h-5" />
+              <span style={{ color: "#ffffff", fontWeight: 700, fontSize: "1rem" }}>
+                {isLoading
+                  ? "Please wait…"
+                  : currentStep === steps.length - 2
+                    ? "Go to finish"
+                    : "Next step"}
+              </span>
+              <ChevronRight className="w-5 h-5" style={{ color: "#ffffff" }} />
             </button>
           </div>
         )}
