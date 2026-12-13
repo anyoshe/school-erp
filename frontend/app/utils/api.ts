@@ -45,9 +45,11 @@ if (typeof window !== "undefined") {
     const url = config.url || "";
     const isPlatformRequest =
       url.includes("/accounts/me/") ||
+      url.includes("/accounts/change-password") ||
       url.includes("/schools/platform-directory/") ||
       url.includes("/schools/support-context/") ||
-      url.includes("/schools/start-support-context/");
+      url.includes("/schools/start-support-context/") ||
+      url.includes("/schools/end-support-context/");
     const schoolId = isPlatformRequest ? null : getActiveSchoolId();
 
     if (token && config.headers) {

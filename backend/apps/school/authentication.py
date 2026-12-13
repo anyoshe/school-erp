@@ -17,10 +17,22 @@ class SchoolContextJWTAuthentication(JWTAuthentication):
 
         user, token = authenticated
         school_id = request.headers.get("X-School-ID")
-        support_action = request.path.endswith(
+        path = request.path or ""
+        support_action = path.endswith(
             ("/schools/start-support-context/", "/schools/end-support-context/")
         )
-        password_change = request.path.endswith("/accounts/change-password/")
+        # Account-level routes must work even with a stale/wrong X-School-ID
+        account_open = path.endswith(
+            (
+                "/accounts/change-password/",
+                "/accounts/me/",
+                "/accounts/token/",
+                "/accounts/token/refresh/",
+            )
+        )
+        password_change = path.endswith("/accounts/change-password/")
+        if account_open:
+            return authenticated
         if (
             user.is_superuser
             and request.method not in ("GET", "HEAD", "OPTIONS")

@@ -35,18 +35,26 @@ function ChangePasswordForm() {
 
     setLoading(true);
     try {
-      await api.post("/accounts/change-password/", {
-        old_password: oldPassword || "temporary",  // Use a placeholder if first time
-        new_password: newPassword,
-      });
+      const body: Record<string, string> = { new_password: newPassword };
+      if (!isFirstTime) {
+        body.old_password = oldPassword;
+      }
+      await api.post("/accounts/change-password/", body);
 
       toast.success("Password updated successfully!");
+      // Fresh resolve so force_change_password is false and onboarding can continue
       router.replace("/resolve");
+      router.refresh?.();
     } catch (err: any) {
+      const data = err?.response?.data;
       const message =
-        err.response?.data?.old_password?.[0] ||
-        err.response?.data?.detail ||
-        err.response?.data?.non_field_errors?.[0] ||
+        (typeof data?.detail === "string" && data.detail) ||
+        data?.old_password?.[0] ||
+        data?.new_password?.[0] ||
+        data?.non_field_errors?.[0] ||
+        (err?.response?.status === 403
+          ? "Session blocked by school context. Try again or log in again."
+          : null) ||
         "Failed to update password. Please try again.";
 
       toast.error(message);

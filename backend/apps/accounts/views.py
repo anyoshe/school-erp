@@ -149,21 +149,42 @@ class ChangePasswordView(APIView):
 
     def post(self, request):
         user = request.user
-        old_password = request.data.get('old_password')
-        new_password = request.data.get('new_password')
+        old_password = request.data.get("old_password") or ""
+        new_password = request.data.get("new_password") or ""
 
-        # If user has force_change_password flag, skip old password check
+        if not str(new_password).strip():
+            return Response({"detail": "New password is required"}, status=400)
+        if len(str(new_password)) < 8:
+            return Response(
+                {"detail": "New password must be at least 8 characters"},
+                status=400,
+            )
+
+        # Forced first login: do not require current password
         if not user.force_change_password:
             if not old_password or not user.check_password(old_password):
-                return Response({"detail": "Current password is incorrect"}, status=400)
+                return Response(
+                    {"detail": "Current password is incorrect"},
+                    status=400,
+                )
 
         user.set_password(new_password)
         user.password_changed_at = timezone.now()
-        user.force_change_password = False  # ← Clear the flag after password change
-        user.save()
-        update_session_auth_hash(request, user)  # keep session alive
+        user.force_change_password = False
+        user.save(
+            update_fields=["password", "password_changed_at", "force_change_password"]
+        )
+        try:
+            update_session_auth_hash(request, user)
+        except Exception:
+            pass
 
-        return Response({"detail": "Password updated successfully"})
+        return Response(
+            {
+                "detail": "Password updated successfully",
+                "force_change_password": False,
+            }
+        )
     
 class SchoolUserViewSet(viewsets.ModelViewSet):
     """
