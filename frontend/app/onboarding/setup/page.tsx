@@ -99,6 +99,16 @@ const steps = [
   { id: 7, name: "Complete", icon: CheckCircle },
 ] as const;
 
+function asApiList(data: unknown): any[] {
+  if (Array.isArray(data)) return data;
+  if (data && typeof data === "object") {
+    const d = data as any;
+    if (Array.isArray(d.results)) return d.results;
+    if (Array.isArray(d.data)) return d.data;
+  }
+  return [];
+}
+
 function SetupWizardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -204,7 +214,7 @@ function SetupWizardContent() {
         const glRes = await api.get("/academics/grade-levels/", {
           params: { curriculum: formData.selectedCurriculumId, school__isnull: true },
         });
-        const fetchedGrades = glRes.data;
+        const fetchedGrades = asApiList(glRes.data);
         setGradeLevels(fetchedGrades);
         // Pre-select all by default
         setFormData((prev) => ({
@@ -216,7 +226,7 @@ function SetupWizardContent() {
         const depRes = await api.get("/academics/departments/", {
           params: { school__isnull: true },
         });
-        const fetchedDepts = depRes.data;
+        const fetchedDepts = asApiList(depRes.data);
         setDepartments(fetchedDepts);
         // Pre-select all by default
         setFormData((prev) => ({
@@ -432,7 +442,7 @@ function SetupWizardContent() {
       <div className="min-h-screen flex items-center justify-center">
         <div className="text-red-600 text-center">
           <p>{error}</p>
-          <button onClick={() => router.push("/login")} className="mt-4 text-primary-700 underline">
+          <button onClick={() => router.push("/login")} className="mt-4 text-teal-700 underline">
             Back to Login
           </button>
         </div>
@@ -441,7 +451,7 @@ function SetupWizardContent() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-primary-50 via-white to-primary-50">
+    <div className="min-h-screen bg-gradient-to-br from-teal-50 via-white to-teal-50">
       <div className="max-w-5xl mx-auto px-4 py-8 sm:py-12">
         {/* Progress Bar */}
         <div className="mb-12">
@@ -449,14 +459,14 @@ function SetupWizardContent() {
             {steps.map((step, index) => (
               <div key={step.id} className="flex items-center">
                 <div
-                  className={`w-12 h-12 rounded-full flex items-center justify-center transition-all ${index <= currentStep ? "bg-primary text-white shadow-lg" : "bg-gray-200 text-gray-500"
+                  className={`w-12 h-12 rounded-full flex items-center justify-center transition-all ${index <= currentStep ? "bg-teal-700 text-white shadow-lg" : "bg-gray-200 text-gray-500"
                     }`}
                 >
                   <step.icon className="w-6 h-6" />
                 </div>
                 {index < steps.length - 1 && (
                   <div
-                    className={`w-full h-1 mx-2 transition-all ${index < currentStep ? "bg-primary" : "bg-gray-300"
+                    className={`w-full h-1 mx-2 transition-all ${index < currentStep ? "bg-teal-700" : "bg-gray-300"
                       }`}
                     style={{ width: "80px" }}
                   />
@@ -474,7 +484,7 @@ function SetupWizardContent() {
 
           <div className="mt-4 bg-gray-200 rounded-full h-3 overflow-hidden">
             <motion.div
-              className="h-full bg-gradient-to-r from-primary-700 to-primary-800"
+              className="h-full bg-gradient-to-r from-teal-700 to-teal-800"
               initial={{ width: 0 }}
               animate={{ width: `${progress}%` }}
               transition={{ duration: 0.5 }}
@@ -646,7 +656,7 @@ function SetupWizardContent() {
                           <p className="text-sm text-gray-600">Click to upload logo</p>
                           <p className="text-xs text-gray-500 mt-2">PNG, JPG up to 5MB</p>
                           {formData.logo && (
-                            <p className="text-xs text-primary-700 mt-2">
+                            <p className="text-xs text-teal-700 mt-2">
                               Selected: {formData.logo.name} ({(formData.logo.size / 1024 / 1024).toFixed(2)} MB)
                             </p>
                           )}
@@ -690,7 +700,7 @@ function SetupWizardContent() {
                     <button
                       type="button"
                       onClick={() => updateForm("termSystem", "terms")}
-                      className={`p-6 rounded-xl border-2 transition-all ${formData.termSystem === "terms" ? "border-primary bg-primary-50" : "border-gray-300 hover:border-gray-400"
+                      className={`p-6 rounded-xl border-2 transition-all ${formData.termSystem === "terms" ? "border-teal-700 bg-teal-50" : "border-gray-300 hover:border-gray-400"
                         }`}
                     >
                       <div className="font-semibold text-lg">Terms</div>
@@ -699,7 +709,7 @@ function SetupWizardContent() {
                     <button
                       type="button"
                       onClick={() => updateForm("termSystem", "semesters")}
-                      className={`p-6 rounded-xl border-2 transition-all ${formData.termSystem === "semesters" ? "border-primary bg-primary-50" : "border-gray-300 hover:border-gray-400"
+                      className={`p-6 rounded-xl border-2 transition-all ${formData.termSystem === "semesters" ? "border-teal-700 bg-teal-50" : "border-gray-300 hover:border-gray-400"
                         }`}
                     >
                       <div className="font-semibold text-lg">Semesters</div>
@@ -740,29 +750,79 @@ function SetupWizardContent() {
               <div className="space-y-6">
                 <div className="text-center mb-8">
                   <h3 className="text-xl font-semibold text-gray-900">Choose Your Curriculum</h3>
-                  <p className="text-gray-600 mt-2">Select the academic system your school follows</p>
+                  <p className="text-gray-600 mt-2">
+                    Select the academic system your school follows (e.g. CBC, 8-4-4)
+                  </p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                  {curriculumTemplates.map((template) => (
-                    <div
-                      key={template.id}
-                      onClick={() => updateForm("selectedCurriculumId", template.id)}
-                      className={`p-6 border-2 rounded-xl cursor-pointer transition-all hover:shadow-md ${formData.selectedCurriculumId === template.id
-                        ? "border-primary bg-primary-50 shadow-md"
-                        : "border-gray-200 hover:border-primary-300"
-                        }`}
+                {curriculumTemplates.length === 0 ? (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-3">
+                    <p className="text-sm text-amber-950 font-medium">
+                      No curriculum templates are available yet.
+                    </p>
+                    <p className="text-xs text-amber-800">
+                      You can still continue setup. Add grade levels later under{" "}
+                      <strong>Academics</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await api.get("/academics/curriculum-templates/");
+                          const list = asApiList(res.data);
+                          setCurriculumTemplates(list);
+                          if (list.length === 0) {
+                            toast.error("Still no templates. Continue and set grades in Academics.");
+                          }
+                        } catch {
+                          toast.error("Could not reload templates");
+                        }
+                      }}
+                      className="inline-flex items-center justify-center rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
                     >
-                      <h4 className="text-lg font-semibold">{template.name}</h4>
-                      <p className="text-sm text-gray-600">{template.short_code}</p>
-                      <p className="text-xs text-gray-500 mt-2">{template.description}</p>
-                    </div>
-                  ))}
-                </div>
+                      Retry loading templates
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {curriculumTemplates.map((template) => {
+                      const selected = formData.selectedCurriculumId === template.id;
+                      return (
+                        <button
+                          type="button"
+                          key={template.id}
+                          onClick={() => updateForm("selectedCurriculumId", template.id)}
+                          className={`p-5 border-2 rounded-xl text-left transition-all hover:shadow-md ${
+                            selected
+                              ? "border-teal-700 bg-teal-50 shadow-md ring-2 ring-teal-600/30"
+                              : "border-gray-200 bg-white hover:border-teal-300"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <h4 className="font-semibold text-gray-900">
+                              {template.name || `Curriculum #${template.id}`}
+                            </h4>
+                            {selected && (
+                              <span className="text-xs font-bold uppercase text-teal-800 bg-teal-100 px-2 py-0.5 rounded-full">
+                                Selected
+                              </span>
+                            )}
+                          </div>
+                          {template.description ? (
+                            <p className="text-sm text-gray-600 mt-2 line-clamp-3">
+                              {template.description}
+                            </p>
+                          ) : (
+                            <p className="text-sm text-gray-500 mt-2">Tap to select this curriculum</p>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
-            {/* Step 4: Grades & Departments */}
             {currentStep === 3 && (
               <div className="space-y-10">
                 <div className="text-center mb-8">
@@ -772,13 +832,13 @@ function SetupWizardContent() {
 
                 {isLoading ? (
                   <div className="flex flex-col items-center py-12">
-                    <Loader2 className="w-10 h-10 animate-spin text-primary-700 mb-4" />
+                    <Loader2 className="w-10 h-10 animate-spin text-teal-700 mb-4" />
                     <p>Loading structure...</p>
                   </div>
                 ) : !formData.selectedCurriculumId ? (
                   <div className="text-center py-12 bg-gray-50 rounded-xl border">
                     <p>Please select a curriculum first</p>
-                    <button onClick={() => setCurrentStep(2)} className="mt-4 px-6 py-2 bg-primary text-white rounded-lg">
+                    <button onClick={() => setCurrentStep(2)} className="mt-4 px-6 py-2 bg-teal-700 text-white rounded-lg">
                       Back to Curriculum
                     </button>
                   </div>
@@ -794,7 +854,7 @@ function SetupWizardContent() {
                               type="checkbox"
                               checked={formData.selectedGradeLevelIds.includes(level.id)}
                               onChange={() => toggleGradeLevel(level.id)}
-                              className="w-5 h-5 text-primary-700"
+                              className="w-5 h-5 text-teal-700"
                             />
                             <span className="font-medium">{level.name}</span>
                           </label>
@@ -812,7 +872,7 @@ function SetupWizardContent() {
                               type="checkbox"
                               checked={formData.selectedDepartmentIds.includes(dept.id)}
                               onChange={() => toggleDepartment(dept.id)}
-                              className="w-5 h-5 text-primary-700"
+                              className="w-5 h-5 text-teal-700"
                             />
                             <span className="font-medium">{dept.name}</span>
                           </label>
@@ -900,7 +960,7 @@ function SetupWizardContent() {
                     onClick={() => {
                       updateForm("pathways", [...formData.pathways, { name: "" }]);
                     }}
-                    className="mt-4 text-primary-700 hover:text-primary-800 text-sm font-medium flex items-center gap-1"
+                    className="mt-4 text-teal-700 hover:text-teal-800 text-sm font-medium flex items-center gap-1"
                   >
                     + Add New Pathway
                   </button>
@@ -1084,7 +1144,7 @@ function SetupWizardContent() {
                 <button
                   onClick={handleComplete}
                   disabled={isLoading}
-                  className="mt-10 px-10 py-4 bg-gradient-to-r from-primary-700 to-primary-800 text-white text-lg font-semibold rounded-xl shadow-lg hover:shadow-xl disabled:opacity-70 transition-all flex items-center gap-3 mx-auto"
+                  className="mt-10 px-10 py-4 bg-teal-700 hover:bg-teal-800 text-white text-lg font-semibold rounded-xl shadow-md disabled:opacity-70 transition-all inline-flex items-center justify-center gap-3 mx-auto"
                 >
                   {isLoading ? "Finalizing..." : "Go to Dashboard"}
                   <ChevronRight className="w-6 h-6" />
@@ -1094,24 +1154,30 @@ function SetupWizardContent() {
           </motion.div>
         </AnimatePresence>
 
-        {/* Navigation Buttons */}
+        {/* Navigation Buttons — explicit teal so labels never wash out */}
         {currentStep < steps.length - 1 && (
-          <div className="mt-10 flex justify-between">
+          <div className="mt-10 flex flex-col-reverse sm:flex-row justify-between gap-3">
             <button
+              type="button"
               onClick={prevStep}
               disabled={currentStep === 0 || isLoading}
-              className="px-6 py-3 text-gray-700 font-medium rounded-xl hover:bg-gray-100 disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              className="px-6 py-3 text-gray-800 font-semibold rounded-xl border border-gray-300 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-2"
             >
               <ChevronLeft className="w-5 h-5" />
               Back
             </button>
 
             <button
+              type="button"
               onClick={nextStep}
               disabled={isLoading}
-              className="px-8 py-3 bg-gradient-to-r from-primary-700 to-primary-800 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl disabled:opacity-70 flex items-center gap-2"
+              className="px-8 py-3 bg-teal-700 hover:bg-teal-800 text-white font-semibold rounded-xl shadow-md disabled:opacity-70 inline-flex items-center justify-center gap-2"
             >
-              {currentStep === steps.length - 2 ? "Review" : "Next"}
+              {isLoading
+                ? "Please wait…"
+                : currentStep === steps.length - 2
+                  ? "Go to finish"
+                  : "Next step"}
               <ChevronRight className="w-5 h-5" />
             </button>
           </div>
