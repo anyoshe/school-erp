@@ -4,7 +4,14 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { getCurrentUser } from "@/utils/api";
-import { setActiveSchool, getActiveSchoolId, cacheActiveSchool, cacheSchoolsList } from "@/utils/auth";
+import {
+  setActiveSchool,
+  getActiveSchoolId,
+  cacheActiveSchool,
+  cacheSchoolsList,
+  clearSchoolCache,
+  removeActiveSchool,
+} from "@/utils/auth";
 
 export default function AuthResolvePage() {
   const router = useRouter();
@@ -79,7 +86,9 @@ export default function AuthResolvePage() {
         }
 
         if (!user.schools || user.schools.length === 0) {
-          router.replace("/onboarding/setup");
+          removeActiveSchool();
+          clearSchoolCache();
+          router.replace("/onboarding/setup?mode=new");
           return;
         }
 

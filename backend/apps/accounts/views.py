@@ -18,6 +18,7 @@ from .models import User, Permission, UserPermission
 from .serializers import (
     UserSerializer,
     UserCreateSerializer,
+    UserSignupSerializer,
     UserUpdateSerializer,
     UserUpdateSerializer,
     PermissionSerializer,
@@ -85,7 +86,7 @@ class UserViewSet(viewsets.ModelViewSet):
     
     def get_serializer_class(self):
         if self.action == 'create':
-            return UserCreateSerializer
+            return UserSignupSerializer
         if self.action in ['update', 'partial_update']:
             return UserUpdateSerializer
         return UserSerializer
@@ -101,7 +102,7 @@ class UserViewSet(viewsets.ModelViewSet):
         return Response({
             **response.data,
             'temporary_password': getattr(user, '_temporary_password', None)
-        })
+        }, status=status.HTTP_201_CREATED)
 
     @action(detail=False, methods=['get'], url_path='me')
     def me(self, request):

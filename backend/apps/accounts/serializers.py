@@ -199,6 +199,26 @@ class UserSerializer(serializers.ModelSerializer):
         data.pop("role_obj", None)
         return data
 
+class UserSignupSerializer(serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, required=True)
+
+    class Meta:
+        model = User
+        fields = ["id", "email", "password", "first_name", "last_name", "role"]
+        read_only_fields = ["id", "role"]
+
+    def create(self, validated_data):
+        return User.objects.create_user(
+            email=validated_data.pop("email"),
+            password=validated_data.pop("password"),
+            role=User.Role.SCHOOL_ADMIN,
+            is_staff=False,
+            is_superuser=False,
+            force_change_password=False,
+            **validated_data,
+        )
+
+
 class UserCreateSerializer(serializers.ModelSerializer):
     role_codes = serializers.ListField(
         child=serializers.CharField(), required=False, write_only=True, allow_empty=True

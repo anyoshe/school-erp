@@ -50,7 +50,16 @@ if (typeof window !== "undefined") {
       url.includes("/schools/support-context/") ||
       url.includes("/schools/start-support-context/") ||
       url.includes("/schools/end-support-context/");
-    const schoolId = isPlatformRequest ? null : getActiveSchoolId();
+    const isSchoolCreation =
+      config.method?.toUpperCase() === "POST" &&
+      url.replace(/\/+$/, "") === "/schools";
+    const omitSchoolContext = isPlatformRequest || isSchoolCreation;
+    const schoolId = omitSchoolContext ? null : getActiveSchoolId();
+
+    if (omitSchoolContext && config.headers) {
+      delete config.headers["X-School-ID"];
+      delete config.headers["X-School-Support-ID"];
+    }
 
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;

@@ -441,6 +441,8 @@ function SetupWizardContent() {
         msg = errData?.detail || errData?.non_field_errors?.[0] || "Invalid data provided.";
       } else if (error.response?.status === 404) {
         msg = "Template not found. Please select a valid curriculum.";
+      } else if (error.response?.status === 401 || error.response?.status === 403) {
+        msg = errData?.detail || "Your session cannot create this school. Please log in again.";
       }
 
       setError(msg);

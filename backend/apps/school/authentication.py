@@ -42,6 +42,8 @@ class SchoolContextJWTAuthentication(JWTAuthentication):
             raise PermissionDenied("Platform administration is read-only.")
         if support_action:
             return authenticated
+        if request.method == "POST" and path.rstrip("/") == "/api/schools":
+            return authenticated
 
         if not school_id:
             return authenticated

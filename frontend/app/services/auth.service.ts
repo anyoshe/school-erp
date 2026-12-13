@@ -53,7 +53,6 @@ export async function signupUser(payload: {
     last_name: payload.last_name,
     email: (payload.email || "").trim(),
     password: payload.password,
-    role: "SCHOOL_ADMIN",
   };
 
   const res = await publicApi.post("accounts/users/", signupPayload);

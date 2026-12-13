@@ -112,14 +112,20 @@ export const getSchoolCacheAgeMs = (): number => {
   }
 };
 
-export const logout = () => {
-  removeToken();
+export const clearSchoolCache = () => {
   try {
-    sessionStorage.removeItem("erp_current_user_cache");
     sessionStorage.removeItem(ACTIVE_SCHOOL_CACHE);
     sessionStorage.removeItem(SCHOOLS_LIST_CACHE);
     sessionStorage.removeItem(SCHOOL_CACHE_META);
   } catch {}
+};
+
+export const logout = () => {
+  removeToken();
+  try {
+    sessionStorage.removeItem("erp_current_user_cache");
+  } catch {}
+  clearSchoolCache();
   removeActiveSchool();
   removeSchoolSupportSessionId();
 };

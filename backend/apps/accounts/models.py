@@ -8,6 +8,9 @@ class UserManager(BaseUserManager):
         if not email:
             raise ValueError("Users must have an email address")
         email = self.normalize_email(email).strip().lower()
+        extra_fields.setdefault("role", self.model.Role.SCHOOL_ADMIN)
+        extra_fields.setdefault("is_staff", False)
+        extra_fields.setdefault("is_superuser", False)
         user = self.model(email=email, **extra_fields)
         user.set_password(password)
         user.save(using=self._db)
@@ -45,7 +48,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     role = models.CharField(
         max_length=30,
         choices=Role.choices,
-        default=Role.SUPER_ADMIN,
+        default=Role.SCHOOL_ADMIN,
         help_text="Primary role (legacy / login default). Prefer assigned roles M2M for multi-role.",
     )
     # Multi-role: teacher can also be librarian, manager, etc.
