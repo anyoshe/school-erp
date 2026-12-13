@@ -1,3 +1,4 @@
+from django.core.exceptions import ImproperlyConfigured
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 from .models import School, Module
@@ -106,6 +107,8 @@ class SchoolSessionSerializer(serializers.ModelSerializer):
             "admission_number_format",
             "admission_prefix",
             "admission_seq_padding",
+            "assign_admission_number_on",
+            "receipt_prefix",
             "interview_fee_enabled",
             "interview_fee_amount",
             "admission_fee_amount",
@@ -157,6 +160,7 @@ class SchoolSerializer(serializers.ModelSerializer):
             'bank_name', 'branch_name', 'bank_account_name', 
             'bank_account_number', 'paybill_number', 'payment_instructions',
             'admission_number_format', 'admission_prefix', 'admission_seq_padding',
+            'assign_admission_number_on', 'receipt_prefix',
             'interview_fee_enabled',
             'interview_fee_amount',
             'admission_fee_amount',
@@ -222,6 +226,8 @@ class SchoolCreateUpdateSerializer(serializers.ModelSerializer):
             'admission_number_format',
             'admission_prefix',
             'admission_seq_padding',
+            'assign_admission_number_on',
+            'receipt_prefix',
             'interview_fee_enabled',
             'interview_fee_amount',
             'admission_fee_amount',
@@ -244,6 +250,32 @@ class SchoolCreateUpdateSerializer(serializers.ModelSerializer):
         if value in (None, ""):
             return ""
         return value
+
+    def create(self, validated_data):
+        module_ids = validated_data.pop("module_ids", serializers.empty)
+        school = School(**validated_data)
+        from apps.core.upload_context import upload_owner
+
+        try:
+            with upload_owner(school):
+                school.save()
+            if module_ids is not serializers.empty:
+                school.modules.set(module_ids)
+        except ImproperlyConfigured as exc:
+            raise serializers.ValidationError(
+                {
+                    "detail": str(exc),
+                    "hint": "Ensure CLOUDINARY_URL is configured, or create the school without a logo.",
+                }
+            ) from exc
+        except OSError as exc:
+            raise serializers.ValidationError(
+                {
+                    "detail": "Server could not store the uploaded school logo.",
+                    "hint": "Configure CLOUDINARY_URL on the backend, or create the school without a logo.",
+                }
+            ) from exc
+        return school
 
     def update(self, instance, validated_data):
         from django.core.exceptions import ImproperlyConfigured

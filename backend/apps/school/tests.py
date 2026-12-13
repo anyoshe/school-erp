@@ -1,6 +1,10 @@
 from datetime import date
 from decimal import Decimal
+from io import BytesIO
+from unittest.mock import patch
 from django.urls import reverse
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
 from rest_framework.test import APIRequestFactory, APITestCase
 from rest_framework_simplejwt.tokens import AccessToken
 
@@ -305,3 +309,37 @@ class PlatformSchoolSupportTests(APITestCase):
                 action="context_ended",
             ).exists()
         )
+
+
+class SchoolLogoUploadContextTests(APITestCase):
+    def test_create_school_saves_logo_under_new_school_context(self):
+        user = User.objects.create_user(
+            email="logo-owner@example.test",
+            password="safe-test-password",
+            role=User.Role.SCHOOL_ADMIN,
+        )
+        self.client.force_authenticate(user=user)
+        uploaded_school_ids = []
+
+        def fake_storage_save(storage, name, content):
+            school_id = storage._school_id_from_upload_name(name)
+            uploaded_school_ids.append(school_id)
+            return "school_logos/school.png"
+
+        image_buffer = BytesIO()
+        Image.new("RGB", (1, 1), color="white").save(image_buffer, format="PNG")
+        logo = SimpleUploadedFile(
+            "school.png", image_buffer.getvalue(), content_type="image/png"
+        )
+        with (
+            patch("apps.core.storage.CloudinaryStorage._save", fake_storage_save),
+            patch("apps.core.file_validation.validate_image"),
+        ):
+            response = self.client.post(
+                "/api/schools/",
+                {"name": "Logo Context School", "logo": logo},
+                format="multipart",
+            )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(uploaded_school_ids, [response.data["id"]])

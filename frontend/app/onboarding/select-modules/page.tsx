@@ -66,10 +66,14 @@ export default function SelectModulesPage() {
   const [modules, setModules] = useState<Module[]>([]);
   const [selectedModuleIds, setSelectedModuleIds] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isLoadingData, setIsLoadingData] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [schoolId, setSchoolId] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchData = async () => {
+      setIsLoadingData(true);
+      setLoadError(null);
       try {
         const schoolRes = await api.get("/schools/active/");
         setSchoolId(schoolRes.data.id);
@@ -86,6 +90,13 @@ export default function SelectModulesPage() {
         setModules(formattedModules);
       } catch (error) {
         console.error("Failed to load data:", error);
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : "Could not load your school modules. Please reload and try again."
+        );
+      } finally {
+        setIsLoadingData(false);
       }
     };
 
@@ -131,17 +142,9 @@ export default function SelectModulesPage() {
               <div className="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center font-bold">1</div>
               <div className="w-20 h-1 bg-primary"></div>
             </div>
-            <div className="flex items-center">
-              <div className="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center font-bold">2</div>
-              <div className="w-20 h-1 bg-gray-300"></div>
-            </div>
-            <div className="flex items-center">
-              <div className="w-10 h-10 rounded-full bg-gray-300 text-gray-600 flex items-center justify-center font-bold">3</div>
-              <div className="w-20 h-1 bg-gray-300"></div>
-            </div>
-            <div className="w-10 h-10 rounded-full bg-gray-300 text-gray-600 flex items-center justify-center font-bold">4</div>
+            <div className="w-10 h-10 rounded-full bg-primary text-white flex items-center justify-center font-bold">2</div>
           </div>
-          <p className="text-sm text-gray-600">Step 2 of 4: Select Modules</p>
+          <p className="text-sm text-gray-600">Final step: Select Modules</p>
         </div>
 
         {/* Header */}
@@ -158,6 +161,22 @@ export default function SelectModulesPage() {
           </p>
         </motion.div>
 
+        {loadError && (
+          <div
+            role="alert"
+            className="mb-8 rounded-xl border border-red-200 bg-red-50 p-4 text-center text-sm text-red-800"
+          >
+            <p>{loadError}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mt-3 font-semibold underline"
+            >
+              Reload and try again
+            </button>
+          </div>
+        )}
+
         {/* Modules Grid */}
         <motion.div
           initial={{ opacity: 0 }}
@@ -165,7 +184,11 @@ export default function SelectModulesPage() {
           transition={{ delay: 0.2 }}
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 mb-12"
         >
-          {modules.map((module) => {
+          {isLoadingData ? (
+            <p className="col-span-full py-12 text-center text-gray-600" role="status">
+              Loading school modules...
+            </p>
+          ) : modules.map((module) => {
             const isSelected = selectedModuleIds.includes(module.id);
             const colors = colorMap[module.color];
 
@@ -211,28 +234,46 @@ export default function SelectModulesPage() {
         </motion.div>
 
         {/* Action Bar */}
-        <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-4 py-4 sm:px-6 lg:px-8 shadow-lg">
-          <div className="max-w-6xl mx-auto flex items-center justify-between">
+        <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-gray-200 bg-white px-4 py-4 shadow-lg sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-6xl flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div>
-              <p className="text-sm text-gray-600">
+              <p className="text-sm text-gray-600" aria-live="polite">
                 <span className="font-semibold">{selectedModuleIds.length}</span> module
                 {selectedModuleIds.length !== 1 ? "s" : ""} selected
+              </p>
+              <p className="hidden text-xs text-gray-500 sm:block">
+                {selectedModuleIds.length === 0
+                  ? "Select at least one module to finish setup."
+                  : "Finish setup to open your school dashboard."}
               </p>
             </div>
 
             <button
+              type="button"
               onClick={handleContinue}
-              disabled={selectedModuleIds.length === 0 || isLoading}
-              className={`px-8 py-3 bg-gradient-to-r from-primary-700 to-primary-800 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl transition-all duration-200 flex items-center gap-2 ${
-                selectedModuleIds.length === 0 || isLoading
-                  ? "opacity-50 cursor-not-allowed"
-                  : "hover:from-primary-700 hover:to-primary-800"
+              disabled={
+                selectedModuleIds.length === 0 ||
+                isLoading ||
+                isLoadingData ||
+                !schoolId
+              }
+              className={`flex w-full items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold shadow-lg transition-colors sm:w-auto sm:px-8 sm:text-base ${
+                selectedModuleIds.length === 0 ||
+                isLoading ||
+                isLoadingData ||
+                !schoolId
+                  ? "cursor-not-allowed border-slate-300 bg-slate-200 text-slate-700"
+                  : "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
               }`}
             >
-              {isLoading ? <>Processing...</> : <>
-                Continue to Dashboard
-                <ChevronRight className="w-5 h-5" />
-              </>}
+              {isLoading ? (
+                "Saving modules..."
+              ) : (
+                <>
+                  Finish Setup &amp; Go to Dashboard
+                  <ChevronRight className="h-5 w-5 shrink-0" />
+                </>
+              )}
             </button>
           </div>
         </div>

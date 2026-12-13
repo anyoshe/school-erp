@@ -219,6 +219,23 @@ class School(models.Model):
         help_text="Digits after prefix, e.g. 3 → PSS001",
     )
 
+    ASSIGN_ADMISSION_NUMBER_CHOICES = [
+        ("ENROLL", "On enroll (recommended)"),
+        ("ACCEPT", "When offer is accepted"),
+        ("SUBMIT", "When application is submitted"),
+    ]
+    assign_admission_number_on = models.CharField(
+        max_length=10,
+        choices=ASSIGN_ADMISSION_NUMBER_CHOICES,
+        default="ENROLL",
+    )
+    receipt_prefix = models.CharField(
+        max_length=20,
+        blank=True,
+        default="",
+        help_text="Prefix for payment receipts, e.g. RCP-SCH",
+    )
+
 
     # =====================================================
     # FINANCIAL SETTINGS

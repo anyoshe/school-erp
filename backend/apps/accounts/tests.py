@@ -45,6 +45,8 @@ class PublicSignupTests(APITestCase):
         school = School.objects.get(pk=school_response.data["id"])
         self.assertEqual(school.owner_id, user.pk)
         self.assertTrue(school.users.filter(pk=user.pk).exists())
+        self.assertEqual(school.assign_admission_number_on, "ENROLL")
+        self.assertEqual(school.receipt_prefix, "")
         self.assertEqual(user.role, User.Role.SCHOOL_ADMIN)
 
     def test_user_manager_defaults_to_school_admin_not_superuser(self):

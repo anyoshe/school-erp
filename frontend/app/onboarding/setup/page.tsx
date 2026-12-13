@@ -388,6 +388,13 @@ function SetupWizardContent() {
       schoolForm.append("grading_system", formData.gradingSystem || "percentage");
       schoolForm.append("passing_mark", String(formData.passingMark || 50));
 
+      schoolForm.append("bank_name", formData.bankName.trim());
+      schoolForm.append("branch_name", formData.branchName.trim());
+      schoolForm.append("bank_account_name", formData.bankAccountName.trim());
+      schoolForm.append("bank_account_number", formData.bankAccountNumber.trim());
+      schoolForm.append("paybill_number", formData.paybillNumber.trim());
+      schoolForm.append("payment_instructions", formData.paymentInstructions.trim());
+
       // Logo
       if (formData.logo) {
         schoolForm.append("logo", formData.logo);
@@ -417,16 +424,6 @@ function SetupWizardContent() {
           }
         );
       }
-
-      // ── BANKING & PAYMENT SETUP ────────────────────────────────────────
-      // Since these are on the School model, we add them to the schoolForm
-      schoolForm.append("bank_name", formData.bankName.trim());
-      schoolForm.append("branch_name", formData.branchName.trim());
-      schoolForm.append("bank_account_name", formData.bankAccountName.trim());
-      schoolForm.append("bank_account_number", formData.bankAccountNumber.trim());
-      schoolForm.append("paybill_number", formData.paybillNumber.trim());
-      schoolForm.append("payment_instructions", formData.paymentInstructions.trim());
-
 
       // ── MARK SETUP COMPLETE ────────────────────────────────────────
       await api.patch(`/schools/${currentSchoolId}/`, { setup_complete: true });
