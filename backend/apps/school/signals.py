@@ -63,3 +63,15 @@ def seed_library_starter_for_new_school(sender, instance, created, **kwargs):
         # Never block school creation if library seed fails
         print(f"Library starter seed skipped for {instance.name}: {exc}")
 
+
+
+@receiver(post_save, sender=School)
+def ensure_owner_membership(sender, instance, **kwargs):
+    """Owner must always be able to access the school (M2M + owner FK)."""
+    if not instance.owner_id:
+        return
+    try:
+        if not instance.users.filter(pk=instance.owner_id).exists():
+            instance.users.add(instance.owner_id)
+    except Exception:
+        pass

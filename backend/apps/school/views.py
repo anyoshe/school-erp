@@ -76,8 +76,15 @@ class SchoolViewSet(ModelViewSet):
         if self.request.user.is_superuser:
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Platform administrators cannot create schools through onboarding.")
-        school = serializer.save(owner=self.request.user)
-        school.users.add(self.request.user)
+        user = self.request.user
+        school = serializer.save(owner=user)
+        # Force membership so X-School-ID auth and /me schools list both work
+        school.users.add(user)
+        # Re-assert owner in case serializer/signal race
+        if school.owner_id != user.pk:
+            school.owner = user
+            school.save(update_fields=["owner"])
+            school.users.add(user)
         return school
         
     

@@ -431,7 +431,21 @@ class CurrentUserSerializer(serializers.ModelSerializer):
         # Session serializer includes modules (code/name) without grade_levels — enough for shell
         from apps.school.serializers import SchoolSessionSerializer
         from apps.school.models import School
-        schools_qs = list(obj.schools.prefetch_related("modules").all())
+        # Member schools + schools this user owns (owner may miss M2M after older creates)
+        member_ids = set(obj.schools.values_list("id", flat=True))
+        owned_ids = set(
+            School.objects.filter(owner=obj).values_list("id", flat=True)
+        )
+        all_ids = member_ids | owned_ids
+        schools_qs = list(
+            School.objects.filter(id__in=all_ids).prefetch_related("modules").all()
+        )
+        # Heal: ensure owner is on the users M2M so X-School-ID auth succeeds
+        for sid in owned_ids - member_ids:
+            try:
+                School.objects.get(pk=sid).users.add(obj)
+            except Exception:
+                pass
         if (getattr(obj, "role", "") or "").upper() == "PARENT" and not schools_qs:
             try:
                 from apps.parent_portal.models import GuardianProfile, ParentStudentLink

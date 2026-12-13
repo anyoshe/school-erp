@@ -59,7 +59,15 @@ class SchoolContextJWTAuthentication(JWTAuthentication):
             ):
                 raise PermissionDenied("School-support access is read-only.")
             audit_support_request(request, session, user)
-        elif not school.users.filter(pk=user.pk).exists() and school.owner_id != user.pk:
-            raise PermissionDenied("You do not have access to this school.")
+        else:
+            is_member = school.users.filter(pk=user.pk).exists()
+            is_owner = school.owner_id is not None and str(school.owner_id) == str(user.pk)
+            if not is_member and not is_owner:
+                raise PermissionDenied("You do not have access to this school.")
+            if is_owner and not is_member:
+                try:
+                    school.users.add(user)
+                except Exception:
+                    pass
 
         return user, token
