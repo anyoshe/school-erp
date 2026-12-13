@@ -1,40 +1,22 @@
-# apps/academics/apps.py
 from django.apps import AppConfig
 from django.db.models.signals import post_migrate
-import os
-from django.conf import settings
 
 
 class AcademicsConfig(AppConfig):
-    default_auto_field = 'django.db.models.BigAutoField'
-    name = 'apps.academics'
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "apps.academics"
     verbose_name = "Academics"
 
     def ready(self):
-        # Connect signal only when the app is ready
-        post_migrate.connect(load_initial_templates, sender=self)
+        post_migrate.connect(on_post_migrate, sender=self)
 
 
-# ─────────────────────────────────────────────────────────────
-# Seeding Function
-# ─────────────────────────────────────────────────────────────
-def load_initial_templates(sender, **kwargs):
-    """Automatically load initial curriculum templates, grade levels, and departments after migrate."""
-    from django.core.management import call_command
-
-    fixture_path = os.path.join(
-        settings.BASE_DIR, 
-        'apps', 
-        'academics', 
-        'fixtures', 
-        'initial_templates.json'
-    )
-
-    if not os.path.exists(fixture_path):
-        return
-
+def on_post_migrate(sender, **kwargs):
+    """After migrate (including Deplexo boot), ensure templates exist."""
     try:
-        # verbosity=1 so you can see it working
-        call_command('loaddata', fixture_path, verbosity=1, ignorenonexistent=True)
-    except Exception as e:
-        print(f"⚠️  Failed to load initial templates: {e}")
+        from apps.core.platform_seed import ensure_platform_seed
+
+        ensure_platform_seed()
+    except Exception as exc:
+        # Never block migrate / boot on seed failure
+        print(f"[academics] platform seed skipped: {exc}")

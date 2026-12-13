@@ -77,6 +77,11 @@ class SchoolViewSet(ModelViewSet):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Platform administrators cannot create schools through onboarding.")
         user = self.request.user
+        try:
+            from apps.core.platform_seed import ensure_platform_seed
+            ensure_platform_seed()
+        except Exception:
+            pass
         school = serializer.save(owner=user)
         # Force membership so X-School-ID auth and /me schools list both work
         school.users.add(user)

@@ -31,15 +31,9 @@ class CurriculumTemplateViewSet(viewsets.ReadOnlyModelViewSet):
         qs = Curriculum.objects.filter(is_template=True, is_active=True)
         if not qs.exists():
             try:
-                from django.core.management import call_command
-                from django.conf import settings
-                import os
-                fixture_path = os.path.join(
-                    settings.BASE_DIR, "apps", "academics", "fixtures", "initial_templates.json"
-                )
-                if os.path.exists(fixture_path):
-                    call_command("loaddata", fixture_path, verbosity=0, ignorenonexistent=True)
-                    qs = Curriculum.objects.filter(is_template=True, is_active=True)
+                from apps.core.platform_seed import ensure_curriculum_templates
+                ensure_curriculum_templates()
+                qs = Curriculum.objects.filter(is_template=True, is_active=True)
             except Exception as e:
                 print(f"[templates] auto-seed failed: {e}")
         return qs
