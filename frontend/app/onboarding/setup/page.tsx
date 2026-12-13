@@ -4,6 +4,7 @@ import { Suspense, useState, useEffect, ChangeEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import api from "@/utils/api";
+import publicApi from "@/utils/publicApi";
 import {
   Building2,
   Calendar,
@@ -169,8 +170,8 @@ function SetupWizardContent() {
   useEffect(() => {
     const fetchTemplates = async () => {
       try {
-        const res = await api.get("/academics/curriculum-templates/");
-        setCurriculumTemplates(res.data);
+        const res = await publicApi.get("/academics/curriculum-templates/");
+        setCurriculumTemplates(asApiList(res.data));
       } catch (err) {
         console.error("Failed to load curriculum templates:", err);
         toast.error("Could not load curriculum options");
@@ -776,8 +777,8 @@ function SetupWizardContent() {
                         onClick={async () => {
                           try {
                             // Trigger backend seed, then reload
-                            await api.post("/academics/curriculum-templates/ensure-seed/").catch(() => null);
-                            const res = await api.get("/academics/curriculum-templates/");
+                            await publicApi.post("/academics/curriculum-templates/ensure-seed/");
+                            const res = await publicApi.get("/academics/curriculum-templates/");
                             const list = asApiList(res.data);
                             setCurriculumTemplates(list);
                             if (list.length === 0) {

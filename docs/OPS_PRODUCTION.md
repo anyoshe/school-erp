@@ -36,8 +36,9 @@ python manage.py process_library_notifications
 ```
 
 ## Hosting
-- Netlify: `NEXT_PUBLIC_API_URL=https://<deplexo-host>/api`
-- Deplexo: `CLOUDINARY_URL=...`, DB URL, secret key, notify env above.
+- Netlify: set `NEXT_PUBLIC_API_URL=https://<deplexo-host>/api` (the Django API base, including `/api`).
+- Deplexo: set `CORS_ALLOWED_ORIGINS` to the exact deployed frontend origin(s), e.g. `https://<netlify-site>.netlify.app`, and set `CLOUDINARY_URL`, DB URL, secret key, and notification env above.
+- Curriculum options in onboarding are fetched anonymously from `/api/academics/curriculum-templates/`; after deploying, verify that URL returns an array of active templates. Django seeds the built-in options after migrations; if none exist, the onboarding retry action requests the idempotent `ensure-seed/` endpoint.
 
 ## Phase A checklist (product honesty + stability)
 
