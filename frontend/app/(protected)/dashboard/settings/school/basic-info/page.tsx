@@ -1,7 +1,9 @@
 "use client";
 
 import { useState, useEffect, ChangeEvent } from "react";
+import { useRouter } from "next/navigation";
 import { useCurrentSchool } from "@/contexts/CurrentSchoolContext";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
 import axios from "axios";
 import api from "@/utils/api";
 import { resolveMediaUrl } from "@/utils/media";
@@ -14,12 +16,14 @@ import {
   Building2,
   Save,
   RefreshCw,
+  Trash2,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { School } from "@/types/school";
+import { clearSchoolCache, removeActiveSchool } from "@/utils/auth";
 
 // Sweet modern color palette
 const colors = {
@@ -79,6 +83,8 @@ const getSchoolFormData = (school: School) => ({
 });
 
 export default function EditSchoolBasicInfoPage() {
+  const router = useRouter();
+  const { user } = useCurrentUser();
   const { currentSchool, refreshSchools, setCurrentSchool } = useCurrentSchool() as {
     currentSchool: School | null;
     refreshSchools: () => Promise<void>;
@@ -116,10 +122,22 @@ export default function EditSchoolBasicInfoPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isLoadingProfile, setIsLoadingProfile] = useState(false);
   const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
+  const [deleteConfirmationOpen, setDeleteConfirmationOpen] = useState(false);
+  const [deleteConfirmationName, setDeleteConfirmationName] = useState("");
+  const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
+  const [isDeletingSchool, setIsDeletingSchool] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     if (currentSchool) setFormData(getSchoolFormData(currentSchool));
   }, [currentSchool]);
+
+  useEffect(() => {
+    setDeleteConfirmationOpen(false);
+    setDeleteConfirmationName("");
+    setDeleteAcknowledged(false);
+    setDeleteError(null);
+  }, [currentSchool?.id]);
 
   useEffect(() => {
     if (!currentSchool?.id) return;
@@ -250,6 +268,55 @@ export default function EditSchoolBasicInfoPage() {
       });
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleDeleteSchool = async () => {
+    if (
+      !currentSchool ||
+      currentSchool.owner !== user?.id ||
+      !currentSchool.can_delete ||
+      deleteConfirmationName !== currentSchool.name ||
+      !deleteAcknowledged
+    ) {
+      return;
+    }
+
+    setIsDeletingSchool(true);
+    setDeleteError(null);
+    try {
+      await api.delete(`/schools/${currentSchool.id}/`, {
+        data: {
+          confirmation_name: currentSchool.name,
+          acknowledge_cascade: true,
+        },
+      });
+      removeActiveSchool();
+      clearSchoolCache();
+      setCurrentSchool(null);
+      setDeleteConfirmationOpen(false);
+      toast.success(`${currentSchool.name} was deleted.`);
+      void refreshSchools().catch((refreshError) => {
+        console.error("Could not refresh schools after deletion:", refreshError);
+      });
+      router.replace("/onboarding/setup?mode=new");
+    } catch (error: unknown) {
+      const response = axios.isAxiosError(error) ? error.response : undefined;
+      const data: unknown = response?.data;
+      const detail =
+        typeof data === "object" &&
+        data !== null &&
+        "detail" in data &&
+        typeof data.detail === "string"
+          ? data.detail
+          : undefined;
+      const message =
+        detail ||
+        (error instanceof Error ? error.message : "The school could not be deleted.");
+      setDeleteError(message);
+      toast.error(message);
+    } finally {
+      setIsDeletingSchool(false);
     }
   };
 
@@ -710,6 +777,97 @@ export default function EditSchoolBasicInfoPage() {
             </div>
           </div>
           </fieldset>
+
+          {currentSchool && currentSchool.owner === user?.id && (
+            <section className="border-t border-red-200 bg-red-50/70 px-8 py-8 md:px-12" aria-labelledby="delete-school-title">
+              <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between">
+                <div>
+                  <h2 id="delete-school-title" className="text-lg font-bold text-red-950">
+                    Danger zone
+                  </h2>
+                  <p className="mt-1 max-w-2xl text-sm text-red-900">
+                    Permanently deletes this school and its linked records, even if setup is marked complete. Type the exact school name to confirm.
+                  </p>
+                  {!currentSchool.can_delete && (
+                    <p className="mt-2 text-sm font-medium text-red-900">
+                      Deletion is currently disabled. A platform administrator must temporarily enable it on the backend, then reload this page.
+                    </p>
+                  )}
+                </div>
+                {currentSchool.can_delete && !deleteConfirmationOpen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setDeleteConfirmationOpen(true);
+                    }}
+                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-red-700 bg-white px-4 py-2.5 text-sm font-semibold text-red-800 hover:bg-red-100"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Delete school and linked data
+                  </button>
+                )}
+              </div>
+
+              {deleteConfirmationOpen && currentSchool.can_delete && (
+                <div className="mt-6 max-w-2xl space-y-4 rounded-xl border border-red-300 bg-white p-5">
+                  <p className="font-semibold text-red-950">
+                    This cannot be undone, including for a completed school. Enter <strong>{currentSchool.name}</strong> to confirm.
+                  </p>
+                  <input
+                    type="text"
+                    value={deleteConfirmationName}
+                    onChange={(event) => setDeleteConfirmationName(event.target.value)}
+                    aria-label="Type the exact school name to confirm deletion"
+                    className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900"
+                    autoComplete="off"
+                  />
+                  <label className="flex items-start gap-3 text-sm text-gray-800">
+                    <input
+                      type="checkbox"
+                      checked={deleteAcknowledged}
+                      onChange={(event) => setDeleteAcknowledged(event.target.checked)}
+                      className="mt-1 h-4 w-4 accent-red-700"
+                    />
+                    <span>I understand this permanently deletes the school and its linked data, and no backup has been confirmed.</span>
+                  </label>
+                  {deleteError && (
+                    <p role="alert" className="text-sm font-medium text-red-800">
+                      {deleteError}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap justify-end gap-3">
+                    <button
+                      type="button"
+                      disabled={isDeletingSchool}
+                      onClick={() => {
+                        setDeleteConfirmationOpen(false);
+                        setDeleteConfirmationName("");
+                        setDeleteAcknowledged(false);
+                        setDeleteError(null);
+                      }}
+                      className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-60"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={
+                        isDeletingSchool ||
+                        deleteConfirmationName !== currentSchool.name ||
+                        !deleteAcknowledged
+                      }
+                      onClick={handleDeleteSchool}
+                      className="inline-flex items-center gap-2 rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      {isDeletingSchool ? "Deleting..." : "Permanently delete school"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </section>
+          )}
         </div>
       </motion.div>
     </div>

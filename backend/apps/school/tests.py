@@ -311,6 +311,89 @@ class PlatformSchoolSupportTests(APITestCase):
         )
 
 
+class SchoolDeletionTests(APITestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            email="school-owner@example.test",
+            password="safe-test-password",
+        )
+        self.member = User.objects.create_user(
+            email="school-member@example.test",
+            password="safe-test-password",
+        )
+        self.school = School.objects.create(
+            name="Incomplete School",
+            owner=self.owner,
+        )
+        self.school.users.add(self.member)
+        self.url = f"/api/schools/{self.school.pk}/"
+
+    def delete_school(self, user, confirmation_name="Incomplete School", acknowledge=True):
+        self.client.force_authenticate(user=user)
+        return self.client.delete(
+            self.url,
+            {
+                "confirmation_name": confirmation_name,
+                "acknowledge_cascade": acknowledge,
+            },
+            format="json",
+            HTTP_X_SCHOOL_ID=str(self.school.pk),
+        )
+
+    def test_deletion_can_be_disabled_by_backend_setting(self):
+        with self.settings(ALLOW_SCHOOL_DELETION=False):
+            response = self.delete_school(self.owner)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(School.objects.filter(pk=self.school.pk).exists())
+
+    def test_owner_delete_capability_reflects_temporary_setting(self):
+        self.client.force_authenticate(user=self.owner)
+        with self.settings(ALLOW_SCHOOL_DELETION=True):
+            enabled = self.client.get(
+                self.url,
+                HTTP_X_SCHOOL_ID=str(self.school.pk),
+            )
+        with self.settings(ALLOW_SCHOOL_DELETION=False):
+            disabled = self.client.get(
+                self.url,
+                HTTP_X_SCHOOL_ID=str(self.school.pk),
+            )
+
+        self.assertTrue(enabled.data["can_delete"])
+        self.assertFalse(disabled.data["can_delete"])
+
+    def test_owner_can_delete_incomplete_school_when_temporarily_enabled(self):
+        with self.settings(ALLOW_SCHOOL_DELETION=True):
+            response = self.delete_school(self.owner)
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(School.objects.filter(pk=self.school.pk).exists())
+
+    def test_school_member_cannot_delete_school(self):
+        with self.settings(ALLOW_SCHOOL_DELETION=True):
+            response = self.delete_school(self.member)
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(School.objects.filter(pk=self.school.pk).exists())
+
+    def test_owner_can_delete_completed_school_when_temporarily_enabled(self):
+        self.school.setup_complete = True
+        self.school.save(update_fields=["setup_complete"])
+        with self.settings(ALLOW_SCHOOL_DELETION=True):
+            response = self.delete_school(self.owner, confirmation_name=self.school.name)
+
+        self.assertEqual(response.status_code, 204)
+        self.assertFalse(School.objects.filter(pk=self.school.pk).exists())
+
+    def test_owner_must_confirm_exact_name_and_linked_data_deletion(self):
+        with self.settings(ALLOW_SCHOOL_DELETION=True):
+            response = self.delete_school(self.owner, confirmation_name="Wrong School")
+
+        self.assertEqual(response.status_code, 400)
+        self.assertTrue(School.objects.filter(pk=self.school.pk).exists())
+
+
 class SchoolLogoUploadContextTests(APITestCase):
     def test_create_school_saves_logo_under_new_school_context(self):
         user = User.objects.create_user(

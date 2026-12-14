@@ -97,6 +97,7 @@ export interface School {
   module_ids?: number[];
   modules: Module[];
   setup_complete?: boolean;
+  can_delete?: boolean;
 }
 
 // Keep your contact data separate if you use specialized forms

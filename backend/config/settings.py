@@ -24,6 +24,11 @@ load_dotenv()  # also allow process cwd override
 # ---------------------------------------------------------------------
 
 DEBUG = os.getenv("DEBUG", "True").lower() in ("true", "1", "yes")
+ALLOW_SCHOOL_DELETION = os.getenv("ALLOW_SCHOOL_DELETION", "true").lower() in (
+    "true",
+    "1",
+    "yes",
+)
 
 SECRET_KEY = os.getenv("SECRET_KEY")
 

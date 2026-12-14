@@ -1,9 +1,20 @@
 from django.core.exceptions import ImproperlyConfigured
+from django.conf import settings
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 from .models import School, Module
 from uuid import UUID
 from apps.academics.serializers import GradeLevelSerializer
+
+
+def can_delete_school(school, request):
+    user = getattr(request, "user", None)
+    return bool(
+        settings.ALLOW_SCHOOL_DELETION
+        and user
+        and user.is_authenticated
+        and school.owner_id == user.pk
+    )
 
 
 def absolute_media_url(request, file_field):
@@ -81,6 +92,7 @@ class SchoolSessionSerializer(serializers.ModelSerializer):
     Includes modules for the sidebar — excludes heavy grade_levels tree.
     """
     modules = ModuleSerializer(many=True, read_only=True)
+    can_delete = serializers.SerializerMethodField()
 
     def to_representation(self, instance):
         try:
@@ -113,7 +125,7 @@ class SchoolSessionSerializer(serializers.ModelSerializer):
             "interview_fee_amount",
             "admission_fee_amount",
             "require_admission_fee_before_enroll", "currency_display",
-            "logo", "modules", "setup_complete",
+            "logo", "modules", "setup_complete", "can_delete",
             # Payment details needed on offer letters / receipts
             "bank_name", "branch_name", "bank_account_name",
             "bank_account_number", "paybill_number", "payment_instructions",
@@ -122,6 +134,9 @@ class SchoolSessionSerializer(serializers.ModelSerializer):
 
     def get_logo(self, obj):
         return absolute_media_url(self.context.get("request"), obj.logo)
+
+    def get_can_delete(self, obj):
+        return can_delete_school(obj, self.context.get("request"))
 
 
 class SchoolSerializer(serializers.ModelSerializer):
@@ -139,6 +154,7 @@ class SchoolSerializer(serializers.ModelSerializer):
     grade_levels = GradeLevelSerializer(many=True, read_only=True) 
     owner = serializers.UUIDField(source="owner.id", read_only=True)
     logo = serializers.SerializerMethodField()
+    can_delete = serializers.SerializerMethodField()
 
     class Meta:
         model = School
@@ -165,12 +181,15 @@ class SchoolSerializer(serializers.ModelSerializer):
             'interview_fee_amount',
             'admission_fee_amount',
             'require_admission_fee_before_enroll',
-            'created_at', 'updated_at'
+            'created_at', 'updated_at', 'can_delete'
         ]
 
 
     def get_logo(self, obj):
         return absolute_media_url(self.context.get("request"), obj.logo)
+
+    def get_can_delete(self, obj):
+        return can_delete_school(obj, self.context.get("request"))
 
 
 class PublicSchoolSerializer(serializers.ModelSerializer):

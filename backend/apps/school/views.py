@@ -2,6 +2,8 @@ from rest_framework.viewsets import ModelViewSet
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.exceptions import PermissionDenied
+from django.conf import settings
 from django.db.models import Q
 from rest_framework import status
 from django.shortcuts import get_object_or_404
@@ -68,6 +70,29 @@ class SchoolViewSet(ModelViewSet):
         context = super().get_serializer_context()
         context['request'] = self.request
         return context
+
+    def destroy(self, request, *args, **kwargs):
+        school = self.get_object()
+        if school.owner_id != request.user.pk:
+            raise PermissionDenied("Only the school owner can delete this school.")
+        if not settings.ALLOW_SCHOOL_DELETION:
+            return Response(
+                {"detail": "School deletion is temporarily disabled."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if (
+            request.data.get("confirmation_name") != school.name
+            or request.data.get("acknowledge_cascade") is not True
+        ):
+            return Response(
+                {
+                    "detail": (
+                        "Confirm the exact school name and acknowledge deletion of linked data."
+                    )
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().destroy(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         """

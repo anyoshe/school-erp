@@ -78,6 +78,7 @@ export interface School {
   module_ids?: number[];
   modules: Module[];
   setup_complete?: boolean;
+  can_delete?: boolean;
   created_at?: string;
   updated_at?: string;
 }
