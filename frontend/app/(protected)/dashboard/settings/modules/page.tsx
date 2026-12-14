@@ -278,9 +278,9 @@ export default function ModulesSettingsPage() {
           )}
         </section>
 
-        {/* Floating Save Bar */}
-        <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-lg border-t border-gray-200 px-6 py-5 shadow-2xl z-50">
-          <div className="max-w-6xl mx-auto flex items-center justify-between">
+        {/* Save Bar */}
+        <div className="sticky bottom-0 -mx-6 md:-mx-10 mt-12 bg-white/95 backdrop-blur-lg border-t border-gray-200 px-6 md:px-10 py-4 shadow-lg z-20">
+          <div className="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-sm font-medium text-gray-700">
               <span className="font-bold text-gray-900">{enabledModuleIds.length}</span> active module
               {enabledModuleIds.length !== 1 ? "s" : ""}
@@ -289,7 +289,7 @@ export default function ModulesSettingsPage() {
             <Button
               onClick={handleSave}
               disabled={saving || enabledModuleIds.length === 0}
-              className="min-w-[180px] bg-primary hover:bg-primary/90 text-white shadow-lg"
+              className="w-full sm:w-auto sm:min-w-[180px] bg-primary hover:bg-primary/90 text-white shadow-lg"
             >
               {saving ? (
                 <>
@@ -303,8 +303,6 @@ export default function ModulesSettingsPage() {
           </div>
         </div>
 
-        {/* Bottom spacer */}
-        <div className="h-24 md:h-32" />
       </div>
     </div>
   );

@@ -520,7 +520,9 @@ Academic Year Section */}
                                       variant="ghost"
                                       size="icon"
                                       onClick={() => removeGradeLevel(level.id)}
-                                      className="opacity-0 group-hover:opacity-100 text-red-600 hover:text-red-700 hover:bg-red-50"
+                                      aria-label={`Remove ${level.name}`}
+                                      title={`Remove ${level.name}`}
+                                      className="text-red-600 hover:text-red-700 hover:bg-red-50"
                                     >
                                       <Trash2 className="h-5 w-5" />
                                     </Button>
