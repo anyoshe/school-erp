@@ -274,7 +274,7 @@ export default function EditSchoolBasicInfoPage() {
   const handleDeleteSchool = async () => {
     if (
       !currentSchool ||
-      currentSchool.owner !== user?.id ||
+      currentSchool.owner !== currentUser?.id ||
       !currentSchool.can_delete ||
       deleteConfirmationName !== currentSchool.name ||
       !deleteAcknowledged
@@ -778,7 +778,7 @@ export default function EditSchoolBasicInfoPage() {
           </div>
           </fieldset>
 
-          {currentSchool && currentSchool.owner === user?.id && (
+          {currentSchool && currentSchool.owner === currentUser?.id && (
             <section className="border-t border-red-200 bg-red-50/70 px-8 py-8 md:px-12" aria-labelledby="delete-school-title">
               <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between">
                 <div>
