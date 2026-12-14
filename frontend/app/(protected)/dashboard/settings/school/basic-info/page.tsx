@@ -2,6 +2,7 @@
 
 import { useState, useEffect, ChangeEvent } from "react";
 import { useCurrentSchool } from "@/contexts/CurrentSchoolContext";
+import axios from "axios";
 import api from "@/utils/api";
 import { resolveMediaUrl } from "@/utils/media";
 import { toast } from "sonner";
@@ -10,8 +11,6 @@ import {
   Mail,
   MapPin,
   Upload,
-  Globe,
-  Calendar,
   Building2,
   Save,
   RefreshCw,
@@ -41,11 +40,42 @@ const monthNames = [
   "July", "August", "September", "October", "November", "December"
 ];
 
-const getMonthName = (num?: number) => (num ? monthNames[num - 1] : "January");
-const getMonthNumber = (name: string) => monthNames.indexOf(name) + 1 || 1;
+const getMonthName = (value?: number | string | null) => {
+  if (typeof value === "string" && monthNames.includes(value)) return value;
+  const monthNumber = Number(value);
+  return monthNumber >= 1 && monthNumber <= 12
+    ? monthNames[monthNumber - 1]
+    : "January";
+};
+const getSchoolFormData = (school: School) => ({
+  schoolName: school.name || "",
+  shortName: school.short_name || "",
+  email: school.email || "",
+  phone: school.phone || "",
+  address: school.address || "",
+  city: school.city || "",
+  country: school.country || "Kenya",
+  website: school.website || "",
+  currency: school.currency || "KES",
+  academicYearStart: getMonthName(school.academic_year_start_month),
+  academicYearEnd: getMonthName(school.academic_year_end_month),
+  termSystem: school.term_system || "terms",
+  numberOfTerms: school.number_of_terms ?? 3,
+  gradingSystem: school.grading_system || "percentage",
+  passingMark: school.passing_mark ?? 50,
+  officialRegistrationNumber: school.official_registration_number || "",
+  registrationAuthority: school.registration_authority || "",
+  registrationDate: school.registration_date?.slice(0, 10) || "",
+  bankName: school.bank_name || "",
+  branchName: school.branch_name || "",
+  bankAccountName: school.bank_account_name || "",
+  bankAccountNumber: school.bank_account_number || "",
+  paybillNumber: school.paybill_number || "",
+  paymentInstructions: school.payment_instructions || "",
+  logo: null as File | null,
+});
 
 export default function EditSchoolBasicInfoPage() {
-  // const { currentSchool, refreshSchools } = useCurrentSchool();
   const { currentSchool, refreshSchools, setCurrentSchool } = useCurrentSchool() as {
     currentSchool: School | null;
     refreshSchools: () => Promise<void>;
@@ -81,30 +111,31 @@ export default function EditSchoolBasicInfoPage() {
   });
 
   const [isSaving, setIsSaving] = useState(false);
-  const [success, setSuccess] = useState(false);
+  const [isLoadingProfile, setIsLoadingProfile] = useState(false);
+  const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
 
-  // Session/list school is a mini payload (often no website, academic, registration).
-  // Always load full detail once so basic-info prefills correctly.
+  useEffect(() => {
+    if (currentSchool) setFormData(getSchoolFormData(currentSchool));
+  }, [currentSchool]);
+
   useEffect(() => {
     if (!currentSchool?.id) return;
-    const full =
-      typeof (currentSchool as any).website === "string" ||
-      (currentSchool as any).academic_year_start_month != null ||
-      (currentSchool as any).official_registration_number != null;
-    // Still refresh when key detail fields are clearly missing from mini serializer
-    const needsFull =
-      (currentSchool as any).website === undefined ||
-      (currentSchool as any).academic_year_start_month === undefined ||
-      (currentSchool as any).term_system === undefined ||
-      (currentSchool as any).official_registration_number === undefined;
-    if (!needsFull) return;
     let cancelled = false;
+    setIsLoadingProfile(true);
+    setProfileLoadError(null);
     (async () => {
       try {
         const res = await api.get(`/schools/${currentSchool.id}/`);
         if (!cancelled && res.data) setCurrentSchool(res.data as School);
-      } catch {
-        /* keep session school */
+      } catch (error) {
+        console.error("Failed to load full school profile:", error);
+        if (!cancelled) {
+          setProfileLoadError(
+            "Some saved profile details could not be loaded. Please reload before saving changes."
+          );
+        }
+      } finally {
+        if (!cancelled) setIsLoadingProfile(false);
       }
     })();
     return () => {
@@ -112,12 +143,6 @@ export default function EditSchoolBasicInfoPage() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentSchool?.id]);
-
-  useEffect(() => {
-    if (currentSchool) {
-      // Optional: extra debug to confirm values
-    }
-  }, [currentSchool]);
 
   const updateForm = <K extends keyof typeof formData>(key: K, value: typeof formData[K]) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
@@ -142,8 +167,8 @@ export default function EditSchoolBasicInfoPage() {
       payload.append("country", formData.country.trim());
       payload.append("website", formData.website.trim());
       payload.append("currency", formData.currency.trim());
-      payload.append("academic_year_start_month", getMonthNumber(formData.academicYearStart).toString());
-      payload.append("academic_year_end_month", getMonthNumber(formData.academicYearEnd).toString());
+      payload.append("academic_year_start_month", formData.academicYearStart);
+      payload.append("academic_year_end_month", formData.academicYearEnd);
       payload.append("term_system", formData.termSystem);
       payload.append("number_of_terms", formData.numberOfTerms.toString());
       payload.append("grading_system", formData.gradingSystem);
@@ -151,9 +176,7 @@ export default function EditSchoolBasicInfoPage() {
       payload.append("official_registration_number", formData.officialRegistrationNumber.trim());
       payload.append("registration_authority", formData.registrationAuthority.trim());
 
-      if (formData.registrationDate) {
-        payload.append("registration_date", formData.registrationDate);
-      }
+      payload.append("registration_date", formData.registrationDate);
       payload.append("bank_name", formData.bankName.trim());
       payload.append("branch_name", formData.branchName.trim());
       payload.append("bank_account_name", formData.bankAccountName.trim());
@@ -172,17 +195,9 @@ export default function EditSchoolBasicInfoPage() {
       try {
         const detail = await api.get(`/schools/${currentSchool.id}/`);
         if (detail.data) {
-          setCurrentSchool(detail.data as School);
-          setFormData((prev) => ({
-            ...prev,
-            bankName: detail.data.bank_name || prev.bankName,
-            branchName: detail.data.branch_name || prev.branchName,
-            bankAccountName: detail.data.bank_account_name || prev.bankAccountName,
-            bankAccountNumber: detail.data.bank_account_number || prev.bankAccountNumber,
-            paybillNumber: detail.data.paybill_number || prev.paybillNumber,
-            paymentInstructions: detail.data.payment_instructions || prev.paymentInstructions,
-            logo: null,
-          }));
+          const savedSchool = detail.data as School;
+          setCurrentSchool(savedSchool);
+          setFormData(getSchoolFormData(savedSchool));
         }
       } catch {
         await refreshSchools();
@@ -191,36 +206,41 @@ export default function EditSchoolBasicInfoPage() {
       toast.success("School information updated successfully!", {
         style: { background: colors.secondary, color: 'white' }
       });
-      setSuccess(true);
-
-      setTimeout(() => setSuccess(false), 4000);
-    } catch (err: any) {
-      const status = err?.response?.status;
-      const data = err?.response?.data;
+    } catch (error: unknown) {
+      const response = axios.isAxiosError(error) ? error.response : undefined;
+      const status = response?.status;
+      const data: unknown = response?.data;
+      const detail =
+        typeof data === "object" &&
+        data !== null &&
+        "detail" in data &&
+        typeof data.detail === "string"
+          ? data.detail
+          : undefined;
       let msg =
-        (typeof data?.detail === "string" && data.detail) ||
         (typeof data === "string" && data) ||
-        err?.message ||
+        detail ||
+        (error instanceof Error ? error.message : undefined) ||
         "Failed to update school";
-      if (data && typeof data === "object" && !data.detail) {
-        const parts = Object.entries(data)
+      if (data && typeof data === "object" && !Array.isArray(data) && !detail) {
+        const parts = Object.entries(data as Record<string, unknown>)
           .slice(0, 4)
-          .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`);
+          .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`);
         if (parts.length) msg = parts.join(" · ");
       }
-      if (!err?.response) {
+      if (!response) {
         msg =
           "Network/CORS error — the hosted site cannot reach the API. Check NEXT_PUBLIC_API_URL on Netlify and CORS_ALLOWED_ORIGINS on the backend (Deplexo).";
       } else if (status === 403) {
         msg = msg || "Permission denied — you must be a member/owner of this school.";
       } else if (status === 413) {
         msg = "Logo file is too large for the server.";
-      } else if (status >= 500 && formData.logo) {
+      } else if (status !== undefined && status >= 500 && formData.logo) {
         msg =
           (typeof msg === "string" ? msg + " " : "") +
           "Server error while saving (often logo/Cloudinary). Set CLOUDINARY_URL on Deplexo or save without a new logo.";
       }
-      console.error("School basic-info save failed", status, data || err);
+      console.error("School basic-info save failed", status, data || error);
       toast.error(String(msg).slice(0, 280), {
 
         duration: 6000,
@@ -252,14 +272,37 @@ export default function EditSchoolBasicInfoPage() {
               <div>
                 <h1 className="text-3xl font-bold tracking-tight">Edit School Profile</h1>
                 <p className="text-primary-100/90 mt-1.5 opacity-90">
-                  Keep your school's information up-to-date and beautiful
+                  Keep your school&apos;s information up-to-date and beautiful
                 </p>
               </div>
             </div>
           </div>
 
+          {isLoadingProfile && (
+            <p className="px-8 pt-6 text-sm text-slate-600" role="status">
+              Loading saved school profile...
+            </p>
+          )}
+          {profileLoadError && (
+            <p className="mx-8 mt-6 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="alert">
+              {profileLoadError}
+              {" "}
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="font-semibold underline"
+              >
+                Reload profile
+              </button>
+            </p>
+          )}
+
           {/* Form Content */}
-          <div className="p-8 md:p-12 space-y-10">
+          <fieldset
+            disabled={isLoadingProfile || Boolean(profileLoadError)}
+            className="min-w-0 border-0 p-0"
+          >
+          <div className="space-y-10 p-8 md:p-12">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
               {/* School Name */}
               <div className="space-y-2 group">
@@ -338,6 +381,162 @@ export default function EditSchoolBasicInfoPage() {
                 </div>
               </div>
 
+              <div className="space-y-2">
+                <Label>City / Town</Label>
+                <Input
+                  value={formData.city}
+                  onChange={(e) => updateForm("city", e.target.value)}
+                  placeholder="e.g. Nairobi"
+                  className="h-11 rounded-xl"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label>Country</Label>
+                <Input
+                  value={formData.country}
+                  onChange={(e) => updateForm("country", e.target.value)}
+                  placeholder="e.g. Kenya"
+                  className="h-11 rounded-xl"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label>Website</Label>
+                <Input
+                  type="url"
+                  value={formData.website}
+                  onChange={(e) => updateForm("website", e.target.value)}
+                  placeholder="https://school.example"
+                  className="h-11 rounded-xl"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label>Currency</Label>
+                <select
+                  value={formData.currency}
+                  onChange={(e) => updateForm("currency", e.target.value)}
+                  className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                >
+                  {[
+                    ["KES", "Kenyan Shilling"],
+                    ["USD", "US Dollar"],
+                    ["EUR", "Euro"],
+                    ["GBP", "British Pound"],
+                    ["UGX", "Ugandan Shilling"],
+                    ["TZS", "Tanzanian Shilling"],
+                    ["RWF", "Rwandan Franc"],
+                    ["NGN", "Nigerian Naira"],
+                  ].map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {code} — {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="lg:col-span-2 space-y-2 border-t border-slate-200 pt-6">
+                <h3 className="text-xl font-semibold text-slate-800">
+                  Academic & Registration Details
+                </h3>
+                <div className="mt-4 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                  <div className="space-y-2">
+                    <Label>Academic Year Starts</Label>
+                    <select
+                      value={formData.academicYearStart}
+                      onChange={(e) => updateForm("academicYearStart", e.target.value)}
+                      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                    >
+                      {monthNames.map((month) => (
+                        <option key={month} value={month}>{month}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Academic Year Ends</Label>
+                    <select
+                      value={formData.academicYearEnd}
+                      onChange={(e) => updateForm("academicYearEnd", e.target.value)}
+                      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                    >
+                      {monthNames.map((month) => (
+                        <option key={month} value={month}>{month}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Term System</Label>
+                    <select
+                      value={formData.termSystem}
+                      onChange={(e) => updateForm("termSystem", e.target.value)}
+                      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                    >
+                      <option value="terms">Terms</option>
+                      <option value="semesters">Semesters</option>
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Number of Terms</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      value={formData.numberOfTerms}
+                      onChange={(e) => updateForm("numberOfTerms", Number(e.target.value))}
+                      className="h-11 rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Grading System</Label>
+                    <select
+                      value={formData.gradingSystem}
+                      onChange={(e) => updateForm("gradingSystem", e.target.value)}
+                      className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                    >
+                      <option value="percentage">Percentage</option>
+                      <option value="points">Points</option>
+                      <option value="grades">Letter Grades</option>
+                    </select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Passing Mark (%)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={formData.passingMark}
+                      onChange={(e) => updateForm("passingMark", Number(e.target.value))}
+                      className="h-11 rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Official Registration Number</Label>
+                    <Input
+                      value={formData.officialRegistrationNumber}
+                      onChange={(e) => updateForm("officialRegistrationNumber", e.target.value)}
+                      className="h-11 rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Registration Authority</Label>
+                    <Input
+                      value={formData.registrationAuthority}
+                      onChange={(e) => updateForm("registrationAuthority", e.target.value)}
+                      className="h-11 rounded-xl"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Registration Date</Label>
+                    <Input
+                      type="date"
+                      value={formData.registrationDate}
+                      onChange={(e) => updateForm("registrationDate", e.target.value)}
+                      className="h-11 rounded-xl"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Logo Section */}
               <div className="lg:col-span-2 space-y-3">
                 <Label className="text-base font-medium text-slate-700">School Logo</Label>
@@ -374,7 +573,7 @@ export default function EditSchoolBasicInfoPage() {
                       className="w-32 h-32 rounded-2xl overflow-hidden border-2 border-white shadow-lg"
                     >
                       <img
-                        src={resolveMediaUrl(currentSchool.logo as any) || undefined}
+                        src={resolveMediaUrl(currentSchool.logo) || undefined}
                         alt="Current school logo"
                         className="w-full h-full object-cover"
                       />
@@ -464,7 +663,7 @@ export default function EditSchoolBasicInfoPage() {
             <div className="flex justify-end pt-8">
               <Button
                 onClick={handleSave}
-                disabled={isSaving}
+                disabled={isSaving || isLoadingProfile || Boolean(profileLoadError)}
                 size="lg"
                 className="min-w-[200px] bg-gradient-to-r from-[var(--primary)] to-primary-800 hover:from-primary-800 hover:to-primary-900 text-white shadow-lg shadow-primary-200/50 transition-all duration-300"
               >
@@ -482,6 +681,7 @@ export default function EditSchoolBasicInfoPage() {
               </Button>
             </div>
           </div>
+          </fieldset>
         </div>
       </motion.div>
     </div>
