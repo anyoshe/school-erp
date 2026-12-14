@@ -37,7 +37,7 @@ python manage.py process_library_notifications
 
 ## Hosting
 - Netlify: set `NEXT_PUBLIC_API_URL=https://<deplexo-host>/api` (the Django API base, including `/api`).
-- Deplexo: set `CORS_ALLOWED_ORIGINS` to the exact deployed frontend origin(s), e.g. `https://<netlify-site>.netlify.app`, and set `CLOUDINARY_URL`, DB URL, secret key, and notification env above.
+- Deplexo: build from `backend/Dockerfile`, set `DATABASE_URL` to the intended Neon database, set `CORS_ALLOWED_ORIGINS` to the exact deployed frontend origin(s), e.g. `https://<netlify-site>.netlify.app`, and set `CLOUDINARY_URL`, secret key, and notification env above. The Dockerfile starts with `migrate --noinput && ensure_platform_seed` before Gunicorn; a failed migration or missing CBC/8-4-4 seed data prevents the app from starting.
 - Curriculum options in onboarding are fetched anonymously from `/api/academics/curriculum-templates/`. Grade levels and departments are fetched from `/api/academics/public/setup-templates/?curriculum=<id>`; that endpoint repairs missing built-in setup data even when curricula already exist. Django also ensures these defaults after migrations. To proactively repair an existing database, run `python manage.py ensure_platform_seed` on Deplexo. Verify the public endpoints return non-empty data after deploying.
 
 ## Phase A checklist (product honesty + stability)

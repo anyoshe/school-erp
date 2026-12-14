@@ -3,7 +3,7 @@ from rest_framework import viewsets, status
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, AllowAny
-from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.decorators import action
 from django.shortcuts import get_object_or_404
 from django.db import transaction
@@ -18,24 +18,35 @@ from .serializers import (
 from apps.school.models import School
 from apps.school.support import accessible_school_ids, selected_school
 
+
+class CurriculumSeedUnavailable(APIException):
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    default_detail = "Curriculum setup data is temporarily unavailable."
+
+
 class CurriculumTemplateViewSet(viewsets.ReadOnlyModelViewSet):
     """
     List global curriculum templates (CBC, 8-4-4, Cambridge, ...).
-    If none exist (e.g. fixture never loaded), attempt to seed from fixture once.
+    Ensure the built-in curricula are present even when other templates exist.
     """
     serializer_class = CurriculumTemplateSerializer
     permission_classes = [AllowAny]
     pagination_class = None
 
     def get_queryset(self):
+        from apps.core.platform_seed import ensure_curriculum_templates
+
+        seed_result = ensure_curriculum_templates()
         qs = Curriculum.objects.filter(is_template=True, is_active=True)
-        if not qs.exists():
-            try:
-                from apps.core.platform_seed import ensure_curriculum_templates
-                ensure_curriculum_templates()
-                qs = Curriculum.objects.filter(is_template=True, is_active=True)
-            except Exception as e:
-                print(f"[templates] auto-seed failed: {e}")
+        required_codes = {"KE-CBC", "KE-844"}
+        available_codes = set(
+            qs.filter(short_code__in=required_codes).values_list("short_code", flat=True)
+        )
+        if (
+            str(seed_result.get("status", "")).startswith("error:")
+            or not required_codes.issubset(available_codes)
+        ):
+            raise CurriculumSeedUnavailable()
         return qs
 
     @action(detail=False, methods=["post"], url_path="ensure-seed")
@@ -46,6 +57,15 @@ class CurriculumTemplateViewSet(viewsets.ReadOnlyModelViewSet):
         if str(result.get("status", "")).startswith("error:"):
             return Response({"seed": result}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         qs = Curriculum.objects.filter(is_template=True, is_active=True)
+        required_codes = {"KE-CBC", "KE-844"}
+        available_codes = set(
+            qs.filter(short_code__in=required_codes).values_list("short_code", flat=True)
+        )
+        if not required_codes.issubset(available_codes):
+            return Response(
+                {"detail": "Required CBC and 8-4-4 templates are unavailable."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         data = CurriculumTemplateSerializer(qs, many=True).data
         return Response({"seed": result, "count": len(data), "results": data})
 
@@ -74,6 +94,11 @@ class PublicSetupTemplatesView(APIView):
             curriculum=curriculum,
             school__isnull=True,
         ).order_by("order", "name")
+        if not grade_levels.exists():
+            return Response(
+                {"detail": "No grade levels are available for this curriculum yet."},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
         departments = Department.objects.filter(
             school__isnull=True,
         ).order_by("name")
@@ -114,13 +139,39 @@ class CopyCurriculumTemplateAPIView(APIView):
             return Response({"error": "X-School-ID header required"}, status=400)
 
         template_id = request.data.get('template_id')
-        grade_level_ids = request.data.get('grade_level_ids', [])
-        department_ids = request.data.get('department_ids', [])  # ← ADD THIS
+        grade_level_ids = request.data.get('grade_level_ids')
+        department_ids = request.data.get('department_ids')
         
         if not template_id:
             return Response({"error": "template_id is required"}, status=400)
         
         template = get_object_or_404(Curriculum, pk=template_id, is_template=True)
+        grade_qs = GradeLevel.objects.filter(curriculum=template)
+        dept_qs = Department.objects.filter(
+            Q(school__isnull=True) | Q(curriculum=template)
+        )
+
+        for field_name, selected_ids, source_qs, label in (
+            ("grade_level_ids", grade_level_ids, grade_qs, "grade level"),
+            ("department_ids", department_ids, dept_qs, "department"),
+        ):
+            if selected_ids is None:
+                continue
+            if not isinstance(selected_ids, list) or any(
+                not isinstance(selected_id, int) for selected_id in selected_ids
+            ):
+                return Response(
+                    {"error": f"{field_name} must be a list of IDs."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            matching_ids = set(
+                source_qs.filter(pk__in=selected_ids).values_list("pk", flat=True)
+            )
+            if matching_ids != set(selected_ids):
+                return Response(
+                    {"error": f"One or more selected {label}s do not belong to this template."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
         # 1. Clone or get existing curriculum for this school
         curriculum, created = Curriculum.objects.get_or_create(
@@ -141,10 +192,8 @@ class CopyCurriculumTemplateAPIView(APIView):
         action = "Created" if created else "Found existing"
 
         # 2. Clone Grade Levels with explicit school + curriculum linkage
-        grade_qs = GradeLevel.objects.filter(curriculum=template)
-        
-        # If specific grades selected, filter to those
-        if grade_level_ids:
+        # An empty selection means copy none; an omitted selection means copy all.
+        if grade_level_ids is not None:
             grade_qs = grade_qs.filter(pk__in=grade_level_ids)
         
         grades_created = 0
@@ -168,12 +217,7 @@ class CopyCurriculumTemplateAPIView(APIView):
                 grades_existing += 1
 
         # 3. Clone Departments (with department_ids filter)
-        dept_qs = Department.objects.filter(
-            Q(school__isnull=True) | Q(curriculum=template)
-        )
-        
-        # If specific departments selected, filter to those
-        if department_ids:
+        if department_ids is not None:
             dept_qs = dept_qs.filter(pk__in=department_ids)
         
         depts_created = 0

@@ -3,6 +3,7 @@
 import { Suspense, useState, useEffect, ChangeEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
+import axios from "axios";
 import api from "@/utils/api";
 import publicApi from "@/utils/publicApi";
 import {
@@ -110,6 +111,38 @@ function asApiList(data: unknown): any[] {
   return [];
 }
 
+function getApiErrorMessage(error: unknown): string {
+  if (!axios.isAxiosError(error)) {
+    return error instanceof Error ? error.message : "An unexpected error occurred.";
+  }
+
+  const responseData: unknown = error.response?.data;
+  if (typeof responseData === "string" && responseData.trim()) {
+    return responseData.slice(0, 1200);
+  }
+
+  if (responseData && typeof responseData === "object") {
+    const data = responseData as Record<string, unknown>;
+    const formatValue = (value: unknown) => {
+      if (typeof value === "string") return value;
+      if (Array.isArray(value)) return value.map(String).join(", ");
+      return JSON.stringify(value);
+    };
+    for (const key of ["detail", "error", "message"]) {
+      if (data[key] !== undefined && data[key] !== null) {
+        return `${formatValue(data[key])}`.slice(0, 1200);
+      }
+    }
+    const validationErrors = Object.entries(data)
+      .map(([field, value]) => `${field}: ${formatValue(value)}`)
+      .join("; ");
+    if (validationErrors) return validationErrors.slice(0, 1200);
+  }
+
+  if (error.response) return `The API returned HTTP ${error.response.status}.`;
+  return `Could not connect to the API: ${error.message}`;
+}
+
 function SetupWizardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -119,9 +152,11 @@ function SetupWizardContent() {
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [schoolId, setSchoolId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [schoolNameError, setSchoolNameError] = useState(false);
 
   // Dynamic data from backend
   const [curriculumTemplates, setCurriculumTemplates] = useState<CurriculumTemplate[]>([]);
+  const [curriculumLoadError, setCurriculumLoadError] = useState<string | null>(null);
   const [gradeLevels, setGradeLevels] = useState<GradeLevelTemplate[]>([]);
   const [departments, setDepartments] = useState<DepartmentTemplate[]>([]);
   const [structureLoadError, setStructureLoadError] = useState<string | null>(null);
@@ -174,9 +209,12 @@ function SetupWizardContent() {
       try {
         const res = await publicApi.get("/academics/curriculum-templates/");
         setCurriculumTemplates(asApiList(res.data));
-      } catch (err) {
-        console.error("Failed to load curriculum templates:", err);
-        toast.error("Could not load curriculum options");
+        setCurriculumLoadError(null);
+      } catch (loadError) {
+        const message = getApiErrorMessage(loadError);
+        setCurriculumLoadError(message);
+        console.error("Failed to load curriculum templates:", loadError);
+        toast.error("Could not load curriculum options", { description: message });
       }
     };
     fetchTemplates();
@@ -228,6 +266,9 @@ function SetupWizardContent() {
         });
         const fetchedGrades = asApiList(res.data?.grade_levels);
         setGradeLevels(fetchedGrades);
+        if (fetchedGrades.length === 0) {
+          setStructureLoadError("No grade levels are available for this curriculum. Retry loading the curriculum data.");
+        }
         setFormData((prev) => ({
           ...prev,
           selectedGradeLevelIds: fetchedGrades.map((g: any) => g.id),
@@ -255,9 +296,18 @@ function SetupWizardContent() {
 
   const updateForm = <K extends keyof FormData>(key: K, value: FormData[K]) => {
     setFormData((prev) => ({ ...prev, [key]: value }));
+    setError(null);
+  };
+
+  const validateSchoolName = () => {
+    const isValid = Boolean(formData.schoolName.trim());
+    setSchoolNameError(!isValid);
+    if (!isValid) toast.error("School full name is required.");
+    return isValid;
   };
 
   const toggleGradeLevel = (id: number) => {
+    setError(null);
     setFormData((prev) => ({
       ...prev,
       selectedGradeLevelIds: prev.selectedGradeLevelIds.includes(id)
@@ -267,6 +317,7 @@ function SetupWizardContent() {
   };
 
   const toggleDepartment = (id: number) => {
+    setError(null);
     setFormData((prev) => ({
       ...prev,
       selectedDepartmentIds: prev.selectedDepartmentIds.includes(id)
@@ -276,23 +327,66 @@ function SetupWizardContent() {
   };
 
   const nextStep = () => {
-    // Curriculum step: prefer a selection, but never trap the user if templates failed to load
+    if (currentStep === 0 && !validateSchoolName()) return;
+
+    if (currentStep === 2 && curriculumLoadError) {
+      toast.error("Curriculum options could not be loaded. Retry before continuing.");
+      return;
+    }
+
     if (currentStep === 2 && !formData.selectedCurriculumId) {
       if (curriculumTemplates.length > 0) {
-        toast.error("Please select a curriculum, or wait for templates to load");
+        toast.error("Please select a curriculum or continue without one.");
         return;
       }
       toast.message("Continuing without a curriculum template", {
         description: "You can add grades later under Academics.",
       });
     }
+
+    if (currentStep === 3 && formData.selectedCurriculumId) {
+      if (structureLoadError || gradeLevels.length === 0) {
+        toast.error("Curriculum grade levels are not ready. Retry loading them before continuing.");
+        return;
+      }
+      if (formData.selectedGradeLevelIds.length === 0) {
+        toast.error("Select at least one grade level for the selected curriculum.");
+        return;
+      }
+    }
+
     if (currentStep < steps.length - 1) {
       setCurrentStep((prev) => prev + 1);
     }
   };
 
   const prevStep = () => {
+    setError(null);
     if (currentStep > 0) setCurrentStep((prev) => prev - 1);
+  };
+
+  const retryCurriculumTemplates = async () => {
+    setIsLoading(true);
+    setCurriculumLoadError(null);
+    try {
+      await publicApi.post("/academics/curriculum-templates/ensure-seed/");
+      const res = await publicApi.get("/academics/curriculum-templates/");
+      const templates = asApiList(res.data);
+      setCurriculumTemplates(templates);
+      if (templates.length === 0) {
+        const message = "The API returned no curriculum templates after seeding.";
+        setCurriculumLoadError(message);
+        toast.error(message);
+        return;
+      }
+      toast.success(`${templates.length} curriculum option(s) loaded`);
+    } catch (loadError) {
+      const message = getApiErrorMessage(loadError);
+      setCurriculumLoadError(message);
+      toast.error("Could not reload curriculum options", { description: message });
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   // ─────────────────────────────────────────────────────────────
@@ -346,10 +440,28 @@ function SetupWizardContent() {
   };
 
   const handleComplete = async () => {
+    if (!validateSchoolName()) {
+      setCurrentStep(0);
+      return;
+    }
+
+    if (
+      formData.selectedCurriculumId &&
+      (structureLoadError || gradeLevels.length === 0 || formData.selectedGradeLevelIds.length === 0)
+    ) {
+      setCurrentStep(3);
+      toast.error(
+        structureLoadError ||
+          "Select at least one grade level before finalizing the selected curriculum."
+      );
+      return;
+    }
+
     setIsLoading(true);
     setError(null);
 
     console.group("=== SETUP WIZARD COMPLETE FLOW ===");
+    let failedStage = "saving school details";
     try {
       let currentSchoolId: string;
 
@@ -358,7 +470,7 @@ function SetupWizardContent() {
       const schoolForm = new FormData();
 
       // Basic Info
-      schoolForm.append("name", formData.schoolName || "My New School");
+      schoolForm.append("name", formData.schoolName.trim());
       schoolForm.append("short_name", formData.shortName || "");
       schoolForm.append("email", formData.email || "");
       schoolForm.append("phone", formData.phone || "");
@@ -400,19 +512,25 @@ function SetupWizardContent() {
         schoolForm.append("logo", formData.logo);
       }
 
-      if (isNewSchoolMode || !schoolId) {
+      if (!schoolId) {
         const newSchoolRes = await api.post("/schools/", schoolForm);
         currentSchoolId = newSchoolRes.data.id;
+        if (!currentSchoolId) {
+          throw new Error("The school API did not return the created school's ID.");
+        }
         setSchoolId(currentSchoolId);
       } else {
-        await api.patch(`/schools/${schoolId}/`, schoolForm);
         currentSchoolId = schoolId;
+        await api.patch(`/schools/${currentSchoolId}/`, schoolForm);
       }
 
       setActiveSchool(currentSchoolId);
-      // ── COPY CURRICULUM TEMPLATE WITH SELECTED GRADES & DEPARTMENTS ──
-      if (formData.selectedCurriculumId && (formData.selectedGradeLevelIds.length > 0 || formData.selectedDepartmentIds.length > 0)) {
-        await api.post(
+      if (formData.selectedCurriculumId) {
+        failedStage = "copying the selected curriculum";
+        const copyResponse = await api.post<{
+          success: boolean;
+          curriculum_id: number;
+        }>(
           "/academics/copy-template/",
           {
             template_id: formData.selectedCurriculumId,
@@ -423,25 +541,18 @@ function SetupWizardContent() {
             headers: { "X-School-ID": currentSchoolId },
           }
         );
+        if (!copyResponse.data.success || !copyResponse.data.curriculum_id) {
+          throw new Error("The curriculum API did not confirm that the selected curriculum was copied.");
+        }
       }
 
-      // ── MARK SETUP COMPLETE ────────────────────────────────────────
+      failedStage = "marking setup complete";
       await api.patch(`/schools/${currentSchoolId}/`, { setup_complete: true });
       router.push("/onboarding/select-modules");
       toast.success("School setup completed successfully!");
-    } catch (error: any) {
-      console.error("Setup failed:", error);
-      const errData = error.response?.data;
-      let msg = "Setup failed. Please try again.";
-
-      if (error.response?.status === 400) {
-        msg = errData?.detail || errData?.non_field_errors?.[0] || "Invalid data provided.";
-      } else if (error.response?.status === 404) {
-        msg = "Template not found. Please select a valid curriculum.";
-      } else if (error.response?.status === 401 || error.response?.status === 403) {
-        msg = errData?.detail || "Your session cannot create this school. Please log in again.";
-      }
-
+    } catch (setupError: unknown) {
+      console.error("Setup failed:", setupError);
+      const msg = `${failedStage}: ${getApiErrorMessage(setupError)}`;
       setError(msg);
       toast.error(msg);
     } finally {
@@ -451,19 +562,6 @@ function SetupWizardContent() {
   };
 
   const progress = ((currentStep + 1) / steps.length) * 100;
-
-  if (error) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="text-red-600 text-center">
-          <p>{error}</p>
-          <button onClick={() => router.push("/login")} className="mt-4 text-teal-700 underline">
-            Back to Login
-          </button>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-white to-teal-50">
@@ -522,19 +620,39 @@ function SetupWizardContent() {
               <div className="space-y-6">
                 <div className="text-center mb-8">
                   <h3 className="text-xl font-semibold text-gray-900">Tell us about your school</h3>
+                  <p className="mt-2 text-sm text-gray-600">
+                    <span className="font-semibold text-red-600" aria-hidden="true">*</span> Required
+                  </p>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">School Full Name</label>
+                    <label htmlFor="school-name" className="block text-sm font-medium text-gray-700 mb-2">
+                      School Full Name <span className="text-red-600" aria-hidden="true">*</span>
+                    </label>
                     <input
+                      id="school-name"
                       type="text"
                       value={formData.schoolName}
-                      onChange={(e) => updateForm("schoolName", e.target.value)}
+                      onChange={(e) => {
+                        updateForm("schoolName", e.target.value);
+                        if (e.target.value.trim()) setSchoolNameError(false);
+                      }}
                       placeholder="e.g. St. Mary's Secondary School"
-                      className="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary focus:border-transparent"
+                      maxLength={255}
+                      aria-required="true"
+                      aria-invalid={schoolNameError}
+                      aria-describedby={schoolNameError ? "school-name-error" : undefined}
+                      className={`w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-primary focus:border-transparent ${
+                        schoolNameError ? "border-red-500" : "border-gray-300"
+                      }`}
                       required
                     />
+                    {schoolNameError && (
+                      <p id="school-name-error" role="alert" className="mt-2 text-sm text-red-600">
+                        School full name is required.
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -772,47 +890,41 @@ function SetupWizardContent() {
 
                 {curriculumTemplates.length === 0 ? (
                   <div className="rounded-xl border border-amber-200 bg-amber-50 p-6 text-center space-y-3">
-                    <p className="text-sm text-amber-950 font-medium">
-                      No curriculum templates are available yet.
+                    <p
+                      role={curriculumLoadError ? "alert" : undefined}
+                      className="text-sm text-amber-950 font-medium"
+                    >
+                      {curriculumLoadError
+                        ? `Could not load curriculum options: ${curriculumLoadError}`
+                        : "No curriculum templates are available yet."}
                     </p>
                     <p className="text-xs text-amber-800">
-                      You can still continue setup. Add grade levels later under{" "}
-                      <strong>Academics</strong>.
+                      {curriculumLoadError
+                        ? "Retry loading the required setup data before continuing."
+                        : <>You can still continue setup. Add grade levels later under <strong>Academics</strong>.</>}
                     </p>
                     <div className="flex flex-wrap justify-center gap-3">
                       <button
                         type="button"
-                        onClick={async () => {
-                          try {
-                            // Trigger backend seed, then reload
-                            await publicApi.post("/academics/curriculum-templates/ensure-seed/");
-                            const res = await publicApi.get("/academics/curriculum-templates/");
-                            const list = asApiList(res.data);
-                            setCurriculumTemplates(list);
-                            if (list.length === 0) {
-                              toast.error("Still no templates. Use Continue without template.");
-                            } else {
-                              toast.success(`${list.length} curriculum option(s) loaded`);
-                            }
-                          } catch {
-                            toast.error("Could not reload templates");
-                          }
-                        }}
+                        onClick={retryCurriculumTemplates}
+                        disabled={isLoading}
                         className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
                         style={{ backgroundColor: "#0F766E", color: "#fff" }}
                       >
-                        Retry loading templates
+                        {isLoading ? "Loading..." : "Retry loading templates"}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          toast.message("Continuing without curriculum template");
-                          setCurrentStep((s) => s + 1);
-                        }}
-                        className="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-900"
-                      >
-                        Continue without template
-                      </button>
+                      {!curriculumLoadError && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            toast.message("Continuing without curriculum template");
+                            setCurrentStep((s) => s + 1);
+                          }}
+                          className="inline-flex items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-900"
+                        >
+                          Continue without template
+                        </button>
+                      )}
                     </div>
                   </div>
                 ) : (
@@ -1171,12 +1283,28 @@ function SetupWizardContent() {
             {/* Step 7: Review & Complete */}
             {currentStep === 6 && (
               <div className="text-center py-12">
+                {error && (
+                  <div
+                    role="alert"
+                    className="mx-auto mb-8 max-w-2xl rounded-xl border border-red-300 bg-red-50 p-4 text-left text-red-900"
+                  >
+                    <p className="font-semibold">Setup was not completed</p>
+                    <p className="mt-1 break-words text-sm">{error}</p>
+                    <p className="mt-2 text-sm">
+                      Your form details are preserved. Retry will reuse the school if it was already created.
+                    </p>
+                  </div>
+                )}
                 <div className="w-24 h-24 mx-auto mb-6 bg-secondary-100 rounded-full flex items-center justify-center">
                   <CheckCircle className="w-16 h-16 text-secondary-600" />
                 </div>
-                <h3 className="text-3xl font-bold text-gray-900 mb-4">All Set! Your school is ready</h3>
+                <h3 className="text-3xl font-bold text-gray-900 mb-4">
+                  {error ? "Setup needs one more step" : "All Set! Your school is ready"}
+                </h3>
                 <p className="text-lg text-gray-600 max-w-2xl mx-auto mb-8">
-                  You've completed the initial setup. You can now start adding students, staff, and managing your school efficiently.
+                  {error
+                    ? "The school is not marked complete yet. Resolve the issue below and retry to finish setup."
+                    : "You've completed the initial setup. You can now start adding students, staff, and managing your school efficiently."}
                 </p>
 
                 <div className="bg-gray-50 rounded-xl p-6 max-w-2xl mx-auto text-left">
@@ -1197,12 +1325,12 @@ function SetupWizardContent() {
                   type="button"
                   onClick={handleComplete}
                   disabled={isLoading}
-                  aria-label="Finish setup and go to dashboard"
+                  aria-label={error ? "Retry school setup finalization" : "Finish setup and go to dashboard"}
                   className="mt-10 px-10 py-4 text-lg font-semibold rounded-xl shadow-md disabled:opacity-70 transition-all inline-flex items-center justify-center gap-3 mx-auto"
                   style={{ backgroundColor: "#0F766E", color: "#ffffff", border: "none" }}
                 >
                   <span style={{ color: "#ffffff", fontWeight: 700 }}>
-                    {isLoading ? "Finalizing..." : "Finish setup"}
+                    {isLoading ? "Finalizing..." : error ? "Retry finalization" : "Finish setup"}
                   </span>
                   <ChevronRight className="w-6 h-6" style={{ color: "#ffffff" }} />
                 </button>
