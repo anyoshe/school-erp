@@ -338,3 +338,18 @@ DEFAULT_FROM_EMAIL = os.getenv(
     "DEFAULT_FROM_EMAIL",
     "Admissions <hello@getaxe.tech>",
 )
+
+
+# Public app URL (email verification links)
+FRONTEND_URL = os.getenv("FRONTEND_URL", "https://getaxe-school-erp.netlify.app")
+EMAIL_VERIFICATION_REQUIRED = os.getenv("EMAIL_VERIFICATION_REQUIRED", "false").lower() in ("1", "true", "yes")
+SIGNUP_MAX_PER_IP_HOUR = int(os.getenv("SIGNUP_MAX_PER_IP_HOUR", "8"))
+SIGNUP_MAX_PER_EMAIL_DAY = int(os.getenv("SIGNUP_MAX_PER_EMAIL_DAY", "3"))
+
+
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "school-erp-signup",
+    }
+}

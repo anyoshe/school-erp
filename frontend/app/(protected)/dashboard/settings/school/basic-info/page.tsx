@@ -84,7 +84,7 @@ const getSchoolFormData = (school: School) => ({
 
 export default function EditSchoolBasicInfoPage() {
   const router = useRouter();
-  const { user } = useCurrentUser();
+  const { user: currentUser } = useCurrentUser();
   const { currentSchool, refreshSchools, setCurrentSchool } = useCurrentSchool() as {
     currentSchool: School | null;
     refreshSchools: () => Promise<void>;
@@ -299,7 +299,7 @@ export default function EditSchoolBasicInfoPage() {
       void refreshSchools().catch((refreshError) => {
         console.error("Could not refresh schools after deletion:", refreshError);
       });
-      router.replace("/onboarding/setup?mode=new");
+      router.replace("/resolve");
     } catch (error: unknown) {
       const response = axios.isAxiosError(error) ? error.response : undefined;
       const data: unknown = response?.data;

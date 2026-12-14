@@ -67,6 +67,12 @@ class User(AbstractBaseUser, PermissionsMixin):
     )
     password_changed_at = models.DateTimeField(null=True, blank=True)
     force_change_password = models.BooleanField(default=False, help_text="User must change password on next login")
+    email_verified = models.BooleanField(
+        default=False,
+        help_text="True after the user confirms their email (or auto-verified when mail is not configured).",
+    )
+    email_verification_token = models.CharField(max_length=64, blank=True, default="")
+    email_verification_sent_at = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
     is_staff = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)

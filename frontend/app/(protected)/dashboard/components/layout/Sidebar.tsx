@@ -409,15 +409,19 @@ export default function Sidebar({ isCollapsed, onToggleCollapse, onNavigate }: S
           </li>
           )}
 
-          {/* Add School — leadership only */}
-          {!isParentOnly && !isTeacherOnly && !isPlatformAdmin && (
+          {/* Add another school — owner of current school only (not invited staff) */}
+          {!isParentOnly && !isTeacherOnly && !isPlatformAdmin &&
+            currentSchool?.owner &&
+            user?.id &&
+            String(currentSchool.owner) === String(user.id) && (
           <li>
             <button
+              type="button"
               onClick={() => { handleNavigate(); window.location.href = "/onboarding/setup?mode=new"; }}
               className="flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-secondary-600 hover:bg-secondary-50 hover:text-secondary-700 transition-all"
             >
               <Users className="w-4 h-4 flex-shrink-0" />
-              {!isCollapsed && <span>Add School</span>}
+              {!isCollapsed && <span>Add another school</span>}
             </button>
           </li>
           )}

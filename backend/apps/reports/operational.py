@@ -10,6 +10,15 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.school.support import selected_school
+from rest_framework.exceptions import PermissionDenied
+
+
+def _require_school(request):
+    """Every report/export must resolve to one tenant school — never all schools."""
+    school = _require_school(request)
+    if school is None:
+        raise PermissionDenied("Select a school before running reports.")
+    return school
 
 
 def _csv_response(filename: str, headers: list, rows: list) -> HttpResponse:
@@ -27,7 +36,7 @@ class OperationalSummaryView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        school = selected_school(request)
+        school = _require_school(request)
         from apps.students.models import Student
         from apps.admissions.models import Application
         from apps.finance.models import Invoice
@@ -73,7 +82,7 @@ class EnrollmentFunnelCSVView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        school = selected_school(request)
+        school = _require_school(request)
         from apps.admissions.models import Application
 
         rows = []
@@ -110,7 +119,7 @@ class ArrearsCSVView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        school = selected_school(request)
+        school = _require_school(request)
         from apps.finance.models import Invoice
 
         qs = (
@@ -159,7 +168,7 @@ class AttendanceSummaryCSVView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        school = selected_school(request)
+        school = _require_school(request)
         days = int(request.query_params.get("days") or 30)
         since = timezone.now().date() - timedelta(days=days)
         try:

@@ -97,11 +97,30 @@ class SchoolViewSet(ModelViewSet):
     def perform_create(self, serializer):
         """
         Create a new school and automatically associate the current user.
+
+        - First school for a new SCHOOL_ADMIN (signup): allowed
+        - Additional schools: only if the user already owns at least one school
+        - Staff who were only invited into a school: blocked
         """
+        from rest_framework.exceptions import PermissionDenied
         if self.request.user.is_superuser:
-            from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Platform administrators cannot create schools through onboarding.")
         user = self.request.user
+        owns_any = School.objects.filter(owner=user).exists()
+        member_of_any = School.objects.filter(users=user).exists()
+        role = (getattr(user, "role", None) or "").upper()
+        if member_of_any and not owns_any:
+            raise PermissionDenied(
+                "Only the school owner can add another school. "
+                "Staff accounts are limited to the school they were invited to."
+            )
+        if owns_any is False and role not in {
+            "SCHOOL_ADMIN",
+            "SUPER_ADMIN",
+            "PRINCIPAL",
+            "MANAGER",
+        }:
+            raise PermissionDenied("Your role cannot create a school.")
         try:
             from apps.core.platform_seed import ensure_platform_seed
             ensure_platform_seed()

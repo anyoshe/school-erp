@@ -97,12 +97,39 @@ class UserViewSet(viewsets.ModelViewSet):
         ).distinct()
     
     def create(self, request, *args, **kwargs):
+        # Public SaaS signup only — rate-limited; staff must use /schools/{id}/users/
+        from apps.accounts.signup_guards import enforce_signup_rate_limits, issue_email_verification
+
+        email = (request.data.get("email") or "").strip()
+        if not email:
+            return Response({"email": ["This field is required."]}, status=status.HTTP_400_BAD_REQUEST)
+        enforce_signup_rate_limits(request, email)
+
         response = super().create(request, *args, **kwargs)
-        user = User.objects.get(id=response.data['id'])
-        return Response({
-            **response.data,
-            'temporary_password': getattr(user, '_temporary_password', None)
-        }, status=status.HTTP_201_CREATED)
+        user = User.objects.get(id=response.data["id"])
+        issue_email_verification(user)
+        return Response(
+            {
+                **response.data,
+                "email_verified": user.email_verified,
+                "temporary_password": getattr(user, "_temporary_password", None),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=False, methods=["post"], url_path="verify-email", permission_classes=[AllowAny], authentication_classes=[])
+    def verify_email(self, request):
+        from apps.accounts.signup_guards import verify_email_token
+
+        verify_email_token(request.data.get("email"), request.data.get("token"))
+        return Response({"detail": "Email verified. You can sign in."})
+
+    @action(detail=False, methods=["post"], url_path="resend-verification")
+    def resend_verification(self, request):
+        from apps.accounts.signup_guards import issue_email_verification
+
+        issue_email_verification(request.user)
+        return Response({"detail": "If email delivery is configured, a new link was sent."})
 
     @action(detail=False, methods=['get'], url_path='me')
     def me(self, request):

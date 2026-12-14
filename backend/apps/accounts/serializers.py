@@ -369,6 +369,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
     extra_module_ids = serializers.SerializerMethodField()
     is_temporary_password = serializers.BooleanField(read_only=True)
     force_change_password = serializers.BooleanField(read_only=True)
+    email_verified = serializers.BooleanField(read_only=True)
 
 
     class Meta:
@@ -387,6 +388,7 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             "extra_module_ids",
             "is_temporary_password",
             "force_change_password",
+            "email_verified",
         ]
 
     def get_role_obj(self, obj):
