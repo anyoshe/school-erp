@@ -61,7 +61,10 @@ const getSchoolFormData = (school: School) => ({
   academicYearEnd: getMonthName(school.academic_year_end_month),
   termSystem: school.term_system || "terms",
   numberOfTerms: school.number_of_terms ?? 3,
-  gradingSystem: school.grading_system || "percentage",
+  gradingSystem:
+    school.grading_system === "grades"
+      ? "letter"
+      : school.grading_system || "percentage",
   passingMark: school.passing_mark ?? 50,
   officialRegistrationNumber: school.official_registration_number || "",
   registrationAuthority: school.registration_authority || "",
@@ -474,6 +477,7 @@ export default function EditSchoolBasicInfoPage() {
                     >
                       <option value="terms">Terms</option>
                       <option value="semesters">Semesters</option>
+                      <option value="quarters">Quarters</option>
                     </select>
                   </div>
                   <div className="space-y-2">
@@ -481,6 +485,7 @@ export default function EditSchoolBasicInfoPage() {
                     <Input
                       type="number"
                       min={1}
+                      max={6}
                       value={formData.numberOfTerms}
                       onChange={(e) => updateForm("numberOfTerms", Number(e.target.value))}
                       className="h-11 rounded-xl"
@@ -493,9 +498,11 @@ export default function EditSchoolBasicInfoPage() {
                       onChange={(e) => updateForm("gradingSystem", e.target.value)}
                       className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
                     >
+                      <option value="cbc">Kenya CBC / KJSEA</option>
+                      <option value="kenya_844">Kenya 8-4-4</option>
                       <option value="percentage">Percentage</option>
                       <option value="points">Points</option>
-                      <option value="grades">Letter Grades</option>
+                      <option value="letter">Letter Grades</option>
                     </select>
                   </div>
                   <div className="space-y-2">
@@ -534,6 +541,27 @@ export default function EditSchoolBasicInfoPage() {
                       className="h-11 rounded-xl"
                     />
                   </div>
+                </div>
+                <div className="mt-6 flex justify-end border-t border-slate-200 pt-5">
+                  <Button
+                    type="button"
+                    onClick={handleSave}
+                    disabled={isSaving || isLoadingProfile || Boolean(profileLoadError)}
+                    size="lg"
+                    className="min-w-[200px] bg-gradient-to-r from-[var(--primary)] to-primary-800 hover:from-primary-800 hover:to-primary-900 text-white shadow-lg shadow-primary-200/50 transition-all duration-300"
+                  >
+                    {isSaving ? (
+                      <>
+                        <RefreshCw className="mr-2 h-5 w-5 animate-spin" />
+                        Saving...
+                      </>
+                    ) : (
+                      <>
+                        <Save className="mr-2 h-5 w-5" />
+                        Save Changes
+                      </>
+                    )}
+                  </Button>
                 </div>
               </div>
 
