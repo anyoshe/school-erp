@@ -221,7 +221,7 @@ export default function BrandingPage() {
                       onClick={handleSave}
                       disabled={loading || !logoFile}
                       size="lg"
-                      className="min-w-[200px] bg-gradient-to-r from-primary-700 to-primary-900 hover:from-primary-800 hover:to-primary-950 text-white shadow-lg shadow-primary-200/40 transition-all duration-300"
+                      className="min-w-[200px] bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg transition-all duration-300"
                     >
                       {loading ? (
                         <>

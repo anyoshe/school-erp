@@ -548,7 +548,7 @@ export default function EditSchoolBasicInfoPage() {
                     onClick={handleSave}
                     disabled={isSaving || isLoadingProfile || Boolean(profileLoadError)}
                     size="lg"
-                    className="min-w-[200px] bg-gradient-to-r from-[var(--primary)] to-primary-800 hover:from-primary-800 hover:to-primary-900 text-white shadow-lg shadow-primary-200/50 transition-all duration-300"
+                    className="min-w-[200px] bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg transition-all duration-300"
                   >
                     {isSaving ? (
                       <>
@@ -693,7 +693,7 @@ export default function EditSchoolBasicInfoPage() {
                 onClick={handleSave}
                 disabled={isSaving || isLoadingProfile || Boolean(profileLoadError)}
                 size="lg"
-                className="min-w-[200px] bg-gradient-to-r from-[var(--primary)] to-primary-800 hover:from-primary-800 hover:to-primary-900 text-white shadow-lg shadow-primary-200/50 transition-all duration-300"
+                className="min-w-[200px] bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg transition-all duration-300"
               >
                 {isSaving ? (
                   <>

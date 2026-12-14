@@ -292,7 +292,7 @@ export default function SchoolContactPage() {
                 type="submit"
                 disabled={isSaving}
                 size="lg"
-                className="min-w-[220px] bg-gradient-to-r from-[var(--primary)] to-primary-800 hover:from-primary-800 hover:to-primary-900 text-white shadow-lg shadow-primary-200/50 transition-all duration-300"
+                className="min-w-[220px] bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg transition-all duration-300"
               >
                 {isSaving ? (
                   <>
