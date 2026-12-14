@@ -22,6 +22,7 @@ import {
   cacheSchoolsList,
   readCachedSchoolsList,
   getSchoolCacheAgeMs,
+  clearSchoolCache,
 } from "@/utils/auth";
 import { toast } from "sonner";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -153,12 +154,20 @@ export function CurrentSchoolProvider({ children }: { children: ReactNode }) {
       // my-schools already returns full SchoolSerializer (incl. modules)
       // — skip redundant detail request so dashboard mounts faster
       const schoolsResponse = await api.get("/schools/my-schools/");
-      const fetchedSchools: School[] = schoolsResponse.data;
+      const raw = schoolsResponse.data;
+      const fetchedSchools: School[] = Array.isArray(raw)
+        ? raw
+        : Array.isArray((raw as any)?.results)
+          ? (raw as any).results
+          : [];
+      // Membership list only — never keep a cached foreign school id
       setSchools(fetchedSchools);
+      cacheSchoolsList(fetchedSchools);
 
       if (fetchedSchools.length === 0) {
         setCurrentSchoolState(null);
         removeActiveSchool();
+        clearSchoolCache();
         return;
       }
 
@@ -217,6 +226,18 @@ export function CurrentSchoolProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [user, userLoading]); // eslint-disable-line react-hooks/exhaustive-deps
+
+
+  // P1: 403 "no access to this school" → clear bad id and reload membership list
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onDenied = () => {
+      setCurrentSchoolState(null);
+      void fetchAndSetSchools();
+    };
+    window.addEventListener("erp:school-access-denied", onDenied);
+    return () => window.removeEventListener("erp:school-access-denied", onDenied);
+  }, [fetchAndSetSchools]);
 
   useEffect(() => {
     if (

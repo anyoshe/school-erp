@@ -85,8 +85,48 @@ if (typeof window !== "undefined") {
     async (error: AxiosError) => {
       const original = error.config as InternalAxiosRequestConfig & {
         _retry?: boolean;
+        _schoolAccessRetry?: boolean;
       };
-      if (!original || error.response?.status !== 401 || original._retry) {
+
+      const status = error.response?.status;
+      const detail = String(
+        (error.response?.data as any)?.detail ||
+          (error.response?.data as any)?.message ||
+          ""
+      );
+
+      // Stale / foreign X-School-ID → drop it and let the app reload my-schools
+      if (
+        status === 403 &&
+        typeof window !== "undefined" &&
+        /do not have access to this school/i.test(detail)
+      ) {
+        const { removeActiveSchool, clearSchoolCache } = await import("./auth");
+        removeActiveSchool();
+        clearSchoolCache();
+        window.dispatchEvent(
+          new CustomEvent("erp:school-access-denied", {
+            detail: { message: detail },
+          })
+        );
+        // Retry once without school header for account-level endpoints only
+        const url = original?.url || "";
+        const schoolSafe =
+          url.includes("/accounts/me") ||
+          url.includes("/schools/my-schools") ||
+          url.includes("/accounts/change-password");
+        if (original && !original._schoolAccessRetry && schoolSafe) {
+          original._schoolAccessRetry = true;
+          if (original.headers) {
+            delete (original.headers as any)["X-School-ID"];
+            delete (original.headers as any)["X-School-Support-ID"];
+          }
+          return api(original);
+        }
+        return Promise.reject(error);
+      }
+
+      if (!original || status !== 401 || original._retry) {
         return Promise.reject(error);
       }
 
