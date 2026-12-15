@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import {
   Users, DollarSign, GraduationCap, TrendingUp, AlertTriangle,
-  ChevronRight, CalendarRange, BookOpen, Sparkles, ClipboardList, Wallet,
+  ChevronRight, CalendarRange, BookOpen, Sparkles, ClipboardList, Wallet, ClipboardCheck,
 } from "lucide-react";
 import { useCurrentSchool } from "@/contexts/CurrentSchoolContext";
 import { RiskAttentionCard } from "./components/RiskAttentionCard";
@@ -332,6 +332,7 @@ export default function DashboardHome() {
             <h2 className="font-semibold text-stone-900 mb-4">Go further</h2>
             <div className="grid gap-2">
               {[
+                { label: "School readiness checklist", href: "/dashboard/readiness", icon: ClipboardCheck, color: "#0F766E" },
                 { label: "Academic structure", href: "/dashboard/modules/academics", icon: GraduationCap, color: "#0F766E" },
                 { label: "Admissions pipeline", href: "/dashboard/modules/admissions", icon: ClipboardList, color: "#EA580C" },
                 { label: "Finance & fees", href: "/dashboard/modules/finance", icon: DollarSign, color: "#D97706" },

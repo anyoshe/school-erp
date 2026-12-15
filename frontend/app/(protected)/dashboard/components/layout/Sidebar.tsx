@@ -4,7 +4,7 @@ import { resolveMediaUrl } from "@/utils/media";
 
 import Link from "next/link";
 import { Hash,
-  Home, Settings, LogOut, Shield,
+  Home, Settings, LogOut, Shield, ClipboardCheck,
   Users, BookOpen, DollarSign, Calendar, Library, BarChart3, Info, MapPin, Book, Image, Grid, ChevronDown, GraduationCap, FileText
 } from "lucide-react";
 import { usePathname } from "next/navigation";
@@ -346,6 +346,25 @@ export default function Sidebar({ isCollapsed, onToggleCollapse, onNavigate }: S
             >
               <Shield className="w-5 h-5" />
               {!isCollapsed && <span>Risk center</span>}
+            </Link>
+          </li>
+          )}
+
+          {/* School setup guide — leadership only */}
+          {!isParentOnly && !isTeacherOnly && (
+          <li>
+            <Link
+              href="/dashboard/readiness"
+              onClick={handleNavigate}
+              className={clsx(
+                "flex items-center gap-3 px-3 py-3 rounded-lg text-sm transition-all",
+                pathname.startsWith("/dashboard/readiness")
+                  ? "bg-primary-50 text-primary-800 font-medium"
+                  : "text-gray-700 hover:bg-gray-100"
+              )}
+            >
+              <ClipboardCheck className="w-5 h-5" />
+              {!isCollapsed && <span>School readiness</span>}
             </Link>
           </li>
           )}
