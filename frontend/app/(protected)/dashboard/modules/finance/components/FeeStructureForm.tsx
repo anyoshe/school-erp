@@ -49,6 +49,15 @@ interface FeeItemDetail {
   is_new?: boolean;
 }
 
+interface ExistingFeeItem {
+  id: string;
+  name: string;
+  category_id: string;
+  category_name: string;
+  description?: string;
+  is_optional: boolean;
+}
+
 interface CategoryGroup {
   category: FeeCategory;
   items: FeeItemDetail[];
@@ -106,9 +115,16 @@ export default function FeeStructureForm({
 
   const [categoryGroups, setCategoryGroups] = useState<CategoryGroup[]>([]);
   const [categories, setCategories] = useState<FeeCategory[]>([]);
+  const [existingFeeItems, setExistingFeeItems] = useState<ExistingFeeItem[]>([]);
   const [gradeLevels, setGradeLevels] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [formLoading, setFormLoading] = useState(false);
+
+  const [existingItem, setExistingItem] = useState({
+    id: "",
+    amount: "",
+    is_optional: false,
+  });
 
   const [newItem, setNewItem] = useState({
     name: "",
@@ -143,11 +159,19 @@ export default function FeeStructureForm({
     });
   }, [categories]);
 
+  const availableExistingItems = useMemo(() => {
+    const addedItemIds = new Set(
+      categoryGroups.flatMap((group) => group.items.map((item) => String(item.id)))
+    );
+    return existingFeeItems.filter((item) => !addedItemIds.has(item.id));
+  }, [categoryGroups, existingFeeItems]);
+
   // --- Logic ---
 
   const loadData = useCallback(async () => {
     // Never block the whole dialog on network — show fields immediately
     setFormLoading(false);
+    setExistingFeeItems([]);
     try {
       const schoolId = currentSchool?.id || "none";
       const gradesKey = `erp_fee_form_grades_${schoolId}`;
@@ -190,9 +214,10 @@ export default function FeeStructureForm({
         }
       };
 
-      const [gradesRes, categoriesRes] = await Promise.all([
+      const [gradesRes, categoriesRes, structuresRes] = await Promise.all([
         softGet("/academics/grade-levels/"),
         softGet("/finance/categories/"),
+        softGet(`/finance/structures/?school=${encodeURIComponent(schoolId)}&include_items=1`),
       ]);
 
       if (gradesRes) {
@@ -214,6 +239,27 @@ export default function FeeStructureForm({
             }))
           );
         }
+      }
+      if (structuresRes) {
+        const itemsById = new Map<string, ExistingFeeItem>();
+        for (const structure of asArray(structuresRes.data)) {
+          for (const line of Array.isArray(structure.structure_items) ? structure.structure_items : []) {
+            const id = String(line.item ?? "");
+            const categoryId = String(line.category_id ?? "");
+            if (!id || !categoryId || itemsById.has(id)) continue;
+            itemsById.set(id, {
+              id,
+              name: line.item_name || "Fee item",
+              category_id: categoryId,
+              category_name: line.category_name || "Fees",
+              is_optional: !!line.is_optional,
+            });
+          }
+        }
+        setExistingFeeItems(Array.from(itemsById.values()));
+      } else {
+        setExistingFeeItems([]);
+        toast.error("Could not load existing fee items. You can still add a new item.");
       }
 
       const fetchedGrades = gradesRes
@@ -362,18 +408,75 @@ export default function FeeStructureForm({
         is_active: true,
       });
       setCategoryGroups([]);
+      setExistingItem({ id: "", amount: "", is_optional: false });
+      setNewItem({ name: "", amount: "", category_id: "", description: "", is_optional: false });
     }
   }, [open, currentSchool?.id, loadData]);
 
   // --- Handlers ---
 
+  const handleAddExistingItem = () => {
+    const selectedItem = existingFeeItems.find((item) => item.id === existingItem.id);
+    const category = categories.find(
+      (item) => String(item.id) === selectedItem?.category_id
+    );
+    const amount = Number(existingItem.amount);
+    if (!selectedItem || !category) {
+      return toast.error("Select an existing fee item");
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return toast.error("Enter an amount greater than zero");
+    }
+
+    setCategoryGroups((prev) =>
+      prev.map((group) =>
+        String(group.category.id) === selectedItem.category_id
+          ? {
+              ...group,
+              items: [
+                ...group.items,
+                {
+                  id: selectedItem.id,
+                  name: selectedItem.name,
+                  description: selectedItem.description || "",
+                  amount,
+                  is_optional: existingItem.is_optional,
+                },
+              ],
+              selected: true,
+              expanded: true,
+            }
+          : group
+      )
+    );
+    setExistingItem({ id: "", amount: "", is_optional: false });
+  };
+
   const handleAddNewItem = () => {
     if (!newItem.name || !newItem.amount || !newItem.category_id) {
       return toast.error("Name, category and amount required");
     }
-    const amount = parseFloat(newItem.amount);
+    const amount = Number(newItem.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return toast.error("Enter an amount greater than zero");
+    }
     const category = categories.find((c) => c.id === newItem.category_id);
     if (!category) return;
+    const normalizedName = newItem.name.trim().toLowerCase();
+    const alreadyExists =
+      existingFeeItems.some(
+        (item) =>
+          item.category_id === String(category.id) &&
+          item.name.trim().toLowerCase() === normalizedName
+      ) ||
+      categoryGroups.some(
+        (group) =>
+          String(group.category.id) === String(category.id) &&
+          group.items.some((item) => item.name.trim().toLowerCase() === normalizedName)
+      );
+    if (alreadyExists) {
+      return toast.error("This item already exists in a fee structure. Select it from the existing items list.");
+    }
 
     const item: FeeItemDetail = {
       id: `temp_${Date.now()}`,
@@ -599,24 +702,140 @@ export default function FeeStructureForm({
               </div>
             </div>
 
-            <section className="border p-4 rounded bg-slate-50/50">
-              <h3 className="text-sm font-semibold mb-3">Add Custom Item</h3>
-              <div className="grid grid-cols-5 gap-3 items-end">
-                <Input placeholder="Item name" value={newItem.name} onChange={(e) => setNewItem({ ...newItem, name: e.target.value })} />
-                <Input type="number" placeholder="Amount" value={newItem.amount} onChange={(e) => setNewItem({ ...newItem, amount: e.target.value })} />
-                <Select value={newItem.category_id} onValueChange={(v) => setNewItem({ ...newItem, category_id: v })}>
-                  <SelectTrigger><SelectValue placeholder="Category" /></SelectTrigger>
-                  <SelectContent>
-                    {sortedCategories.map((cat) => (
-                      <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <div className="flex items-center space-x-2 pb-2">
-                    <Checkbox id="is_opt" checked={newItem.is_optional} onCheckedChange={(v) => setNewItem({...newItem, is_optional: !!v})} />
-                    <Label htmlFor="is_opt" className="text-xs">Optional?</Label>
+            <section className="border p-4 rounded bg-slate-50/50 space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold mb-1">Add Fee Item</h3>
+                <p className="text-xs text-muted-foreground mb-3">
+                  Reuse an item from an existing fee structure and set its amount for this one.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                  <div className="lg:col-span-2">
+                    <Label htmlFor="existing-fee-item">Existing fee item</Label>
+                    <Select
+                      value={existingItem.id}
+                      onValueChange={(id) => {
+                        const selected = existingFeeItems.find((item) => item.id === id);
+                        setExistingItem({
+                          ...existingItem,
+                          id,
+                          is_optional: !!selected?.is_optional,
+                        });
+                      }}
+                    >
+                      <SelectTrigger id="existing-fee-item">
+                        <SelectValue placeholder="Choose an item from existing structures" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableExistingItems.map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.category_name} — {item.name}
+                          </SelectItem>
+                        ))}
+                        {availableExistingItems.length === 0 && (
+                          <SelectItem value="no-existing-items" disabled>
+                            No other existing items available
+                          </SelectItem>
+                        )}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="existing-fee-item-amount">Amount</Label>
+                    <Input
+                      id="existing-fee-item-amount"
+                      type="number"
+                      min="0"
+                      placeholder="Amount"
+                      value={existingItem.amount}
+                      onChange={(event) =>
+                        setExistingItem({ ...existingItem, amount: event.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 pb-2">
+                    <Checkbox
+                      id="existing-fee-item-optional"
+                      checked={existingItem.is_optional}
+                      onCheckedChange={(value) =>
+                        setExistingItem({ ...existingItem, is_optional: !!value })
+                      }
+                    />
+                    <Label htmlFor="existing-fee-item-optional" className="text-xs">
+                      Optional?
+                    </Label>
+                    <Button
+                      onClick={handleAddExistingItem}
+                      variant="secondary"
+                      disabled={!existingItem.id}
+                    >
+                      <Plus className="h-4 w-4 mr-1" />
+                      Add
+                    </Button>
+                  </div>
                 </div>
-                <Button onClick={handleAddNewItem} variant="secondary"><Plus className="h-4 w-4 mr-1" />Add</Button>
+              </div>
+
+              <div className="border-t pt-3">
+                <h4 className="text-sm font-medium mb-1">Not listed? Create a new item</h4>
+                <p className="text-xs text-muted-foreground mb-3">
+                  New items are added to the selected category and saved for reuse.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                  <div>
+                    <Label htmlFor="new-fee-item-name">Item name</Label>
+                    <Input
+                      id="new-fee-item-name"
+                      placeholder="e.g. Assessment books"
+                      value={newItem.name}
+                      onChange={(event) => setNewItem({ ...newItem, name: event.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="new-fee-item-amount">Amount</Label>
+                    <Input
+                      id="new-fee-item-amount"
+                      type="number"
+                      min="0"
+                      placeholder="Amount"
+                      value={newItem.amount}
+                      onChange={(event) => setNewItem({ ...newItem, amount: event.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="new-fee-item-category">Category</Label>
+                    <Select
+                      value={newItem.category_id}
+                      onValueChange={(value) => setNewItem({ ...newItem, category_id: value })}
+                    >
+                      <SelectTrigger id="new-fee-item-category">
+                        <SelectValue placeholder="Category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {sortedCategories.map((category) => (
+                          <SelectItem key={category.id} value={category.id}>
+                            {category.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex items-center gap-2 pb-2">
+                    <Checkbox
+                      id="new-fee-item-optional"
+                      checked={newItem.is_optional}
+                      onCheckedChange={(value) =>
+                        setNewItem({ ...newItem, is_optional: !!value })
+                      }
+                    />
+                    <Label htmlFor="new-fee-item-optional" className="text-xs">
+                      Optional?
+                    </Label>
+                  </div>
+                  <Button onClick={handleAddNewItem} variant="secondary">
+                    <Plus className="h-4 w-4 mr-1" />
+                    Add new item
+                  </Button>
+                </div>
               </div>
             </section>
 
