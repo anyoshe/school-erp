@@ -318,23 +318,28 @@ export default function StudentFormDialog({
           await studentService.update(String(student!.id), fd as any);
           toast.success("Student updated");
         } else {
-          await studentService.create(fd as any);
-          toast.success("Student registered — finance updated");
+          const created = await studentService.create(fd as any);
+          toast.success(
+            created.status === "PENDING_CLEARANCE"
+              ? "Student registered — pending finance clearance"
+              : created.status === "ACTIVE"
+                ? "Student registered as ACTIVE"
+                : "Student registered"
+          );
         }
       } else {
         if (isEdit) {
           await studentService.update(String(student!.id), payload);
           toast.success("Student updated");
         } else {
-          await studentService.create(payload);
-          const paid = Number(payload.amount_paid) || 0;
-          if (paid > 0) {
-            toast.success("Student registered as ACTIVE with opening payment");
-          } else if (values.fee_structure_id) {
-            toast.success("Student registered — pending finance clearance");
-          } else {
-            toast.success("Student registered");
-          }
+          const created = await studentService.create(payload);
+          toast.success(
+            created.status === "PENDING_CLEARANCE"
+              ? "Student registered — pending finance clearance"
+              : created.status === "ACTIVE"
+                ? "Student registered as ACTIVE"
+                : "Student registered"
+          );
         }
       }
       onOpenChange(false);

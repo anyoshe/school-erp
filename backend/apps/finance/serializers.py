@@ -286,6 +286,12 @@ class FeeStructureItemWriteSerializer(serializers.Serializer):
     item = serializers.IntegerField(min_value=1)
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
 
+    def to_representation(self, instance):
+        return {
+            "item": instance.item_id,
+            "amount": self.fields["amount"].to_representation(instance.amount),
+        }
+
 
 class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
     structure_items = FeeStructureItemWriteSerializer(many=True, required=False)
@@ -409,6 +415,8 @@ class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
             instance.structure_items.all().delete()
             if items_data:
                 self._save_items(instance, items_data)
+            if hasattr(instance, "_prefetched_objects_cache"):
+                instance._prefetched_objects_cache.pop("structure_items", None)
 
         if optional_items is not None:
             instance.available_optional_items.set(optional_items)

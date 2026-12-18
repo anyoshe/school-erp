@@ -1,10 +1,15 @@
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase
 
 from .clearance import find_fee_structure
-from .serializers import FeeItemLiteSerializer, InvoiceDetailSerializer
+from .serializers import (
+    FeeItemLiteSerializer,
+    FeeStructureItemWriteSerializer,
+    InvoiceDetailSerializer,
+)
 
 
 class RelatedList(list):
@@ -141,3 +146,17 @@ class FeeItemLiteSerializerTests(SimpleTestCase):
         self.assertEqual(data["category"]["name"], "Academic")
         self.assertEqual(data["name"], "Tuition")
         self.assertNotIn("grade_levels", data)
+
+
+class FeeStructureItemWriteSerializerTests(SimpleTestCase):
+    def test_represents_related_item_as_its_primary_key_after_an_update(self):
+        item = SimpleNamespace(
+            item=SimpleNamespace(pk=7),
+            item_id=7,
+            amount=Decimal("125.00"),
+        )
+
+        self.assertEqual(
+            FeeStructureItemWriteSerializer(item).data,
+            {"item": 7, "amount": "125.00"},
+        )

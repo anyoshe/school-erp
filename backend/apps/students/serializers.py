@@ -482,63 +482,60 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
 
             # Billing + opening payment for continuing / mid-term intake
             balance = Decimal("0")
-            try:
-                from apps.finance.clearance import ensure_student_billing
-                from apps.finance.models import Invoice, Payment
+            from apps.finance.clearance import ensure_student_billing
+            from apps.finance.models import Invoice, Payment
 
-                billing = ensure_student_billing(
-                    student,
-                    user=request.user,
-                    academic_year=academic_year,
-                    period_name=term,
+            billing = ensure_student_billing(
+                student,
+                user=request.user,
+                academic_year=academic_year,
+                period_name=term,
+            )
+            inv_ids = [
+                row["id"]
+                for row in billing.get("invoices") or []
+                if isinstance(row, dict) and row.get("id")
+            ]
+            invoices = list(
+                Invoice.objects.filter(student=student, school=school).order_by("-generated_at")
+            )
+            if inv_ids:
+                ordered = list(Invoice.objects.filter(id__in=inv_ids))
+                if ordered:
+                    invoices = ordered
+
+            if billing.get("error") and amount_paid > 0:
+                raise serializers.ValidationError(
+                    {"fee_structure_id": billing["error"]}
                 )
-                # ensure_student_billing returns invoice dicts; load model rows
-                inv_ids = []
-                for row in billing.get("invoices") or []:
-                    if isinstance(row, dict) and row.get("id"):
-                        inv_ids.append(row["id"])
-                    elif getattr(row, "id", None):
-                        inv_ids.append(row.id)
-                invoices = list(
-                    Invoice.objects.filter(student=student, school=school).order_by("-generated_at")
+
+            if invoices and amount_paid > 0:
+                inv = invoices[0]
+                Payment.objects.create(
+                    school=school,
+                    invoice=inv,
+                    amount=amount_paid,
+                    payment_method="CASH",
+                    reference_number="OPENING",
+                    notes="Opening balance / amount already paid at student registration",
+                    academic_year=getattr(inv, "academic_year", "") or (academic_year or ""),
+                    term=getattr(inv, "term", "") or (term or ""),
                 )
-                if inv_ids:
-                    ordered = list(Invoice.objects.filter(id__in=inv_ids))
-                    if ordered:
-                        invoices = ordered
+                inv.refresh_from_db()
+                inv.save()
 
-                if invoices and amount_paid > 0:
-                    inv = invoices[0]
-                    pay_amt = amount_paid
-                    # Cap at total due if overpay not desired — allow full amount_paid
-                    Payment.objects.create(
-                        school=school,
-                        invoice=inv,
-                        amount=pay_amt,
-                        payment_method="CASH",
-                        reference_number="OPENING",
-                        notes="Opening balance / amount already paid at student registration",
-                        academic_year=getattr(inv, "academic_year", "") or (academic_year or ""),
-                        term=getattr(inv, "term", "") or (term or ""),
-                    )
-                    inv.refresh_from_db()
-                    inv.save()  # refresh balance / is_paid from amount_paid
-
-                # Compute remaining balance across term invoices
-                for inv in Invoice.objects.filter(student=student, school=school):
-                    try:
-                        bal = Decimal(str(getattr(inv, "balance", 0) or 0))
-                    except Exception:
-                        bal = Decimal("0")
-                    balance += bal
-            except Exception as exc:
-                pass
+            for inv in Invoice.objects.filter(student=student, school=school):
+                try:
+                    bal = Decimal(str(getattr(inv, "balance", 0) or 0))
+                except Exception:
+                    bal = Decimal("0")
+                balance += bal
 
             # Status rules (continuing students):
             # - amount_paid > 0 → ACTIVE (has payment history on the books)
-            # - amount_paid == 0 and balance > 0 → PENDING_CLEARANCE (clearance list)
+            # - no matching structure or an outstanding balance → PENDING_CLEARANCE
             # - balance <= 0 → ACTIVE (fully settled)
-            if amount_paid > 0 or balance <= 0:
+            if amount_paid > 0 or (balance <= 0 and not billing.get("error")):
                 student.status = "ACTIVE"
             else:
                 student.status = "PENDING_CLEARANCE"

@@ -119,21 +119,10 @@ export const studentService = {
   },
 
   async create(payload: any) {
-    try {
-      const { data } = await api.post("/students/", payload);
-      const cached = readJSON(LOCAL_KEY);
-      writeJSON(LOCAL_KEY, [...cached, data]);
-      return data;
-    } catch {
-      const offlineStudent = {
-        ...payload,
-        id: `temp-${Date.now()}`,
-        _offline: true,
-      };
-      const pending = readJSON(PENDING_CREATE);
-      writeJSON(PENDING_CREATE, [...pending, offlineStudent]);
-      return offlineStudent;
-    }
+    const { data } = await api.post("/students/", payload);
+    const cached = readJSON(LOCAL_KEY);
+    writeJSON(LOCAL_KEY, [...cached, data]);
+    return data;
   },
 
   async update(id: string, payload: any) {
