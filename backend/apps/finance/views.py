@@ -922,17 +922,7 @@ class FeeCategoryViewSet(viewsets.ModelViewSet):
             school_id__in=accessible_school_ids(self.request)
         )
         if self.action == "list":
-            try:
-                from apps.finance.fee_catalog import ensure_fee_catalog
-                from apps.finance.lunch import ensure_meals_fee_defaults
-                from apps.school.models import School
-                for sid in accessible_school_ids(self.request):
-                    school = School.objects.filter(pk=sid).first()
-                    if school is not None:
-                        ensure_fee_catalog(school)
-                        ensure_meals_fee_defaults(school)
-            except Exception:
-                pass
+            # Do not seed/dedupe on every list — that made structure form very slow.
             return qs.only("id", "name", "is_mandatory", "display_order", "school_id")
         return qs
 
@@ -952,16 +942,7 @@ class FeeItemViewSet(viewsets.ModelViewSet):
         qs = self.queryset.filter(
             category__school_id__in=accessible_school_ids(self.request)
         )
-        if self.action in ("list", "by_category"):
-            try:
-                from apps.finance.fee_catalog import ensure_fee_catalog
-                from apps.school.models import School
-                for sid in accessible_school_ids(self.request):
-                    school = School.objects.filter(pk=sid).first()
-                    if school is not None:
-                        ensure_fee_catalog(school)
-            except Exception:
-                pass
+        # Listing must stay fast (Neon); seeding is POST ensure-catalog only.
         return qs
 
     @action(detail=False, methods=['get'], url_path='by-category/(?P<category_id>[^/.]+)')
@@ -972,16 +953,24 @@ class FeeItemViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="ensure-catalog")
     def ensure_catalog(self, request):
+        """Seed canonical items. Optional ?dedupe=1 runs expensive merge (admin only / rare)."""
         from apps.finance.fee_catalog import ensure_fee_catalog, dedupe_fee_items_for_school
         from apps.school.support import selected_school
         school = selected_school(request)
-        result = ensure_fee_catalog(school)
-        dedupe = dedupe_fee_items_for_school(school, dry_run=False)
-        result["dedupe"] = {
-            "merged": dedupe.get("merged"),
-            "deleted_unused": dedupe.get("deleted_unused"),
-            "groups_with_dupes": dedupe.get("groups_with_dupes"),
-        }
+        force = str(request.query_params.get("force") or request.data.get("force") or "").lower() in (
+            "1", "true", "yes",
+        )
+        result = ensure_fee_catalog(school, force=force)
+        want_dedupe = str(
+            request.query_params.get("dedupe") or request.data.get("dedupe") or ""
+        ).lower() in ("1", "true", "yes")
+        if want_dedupe:
+            dedupe = dedupe_fee_items_for_school(school, dry_run=False)
+            result["dedupe"] = {
+                "merged": dedupe.get("merged"),
+                "deleted_unused": dedupe.get("deleted_unused"),
+                "groups_with_dupes": dedupe.get("groups_with_dupes"),
+            }
         return Response(result)
 
 

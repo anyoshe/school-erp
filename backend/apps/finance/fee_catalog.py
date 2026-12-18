@@ -166,8 +166,21 @@ def _norm(name: str) -> str:
     return " ".join((name or "").strip().lower().split())
 
 
-def ensure_fee_catalog(school) -> dict[str, Any]:
+def ensure_fee_catalog(school, *, force: bool = False) -> dict[str, Any]:
     from apps.finance.models import FeeCategory, FeeItem
+
+    # Fast path: catalogue already present (avoid multi-second work on every form open)
+    if not force:
+        cat_n = FeeCategory.objects.filter(school=school).count()
+        item_n = FeeItem.objects.filter(category__school=school, is_active=True).count()
+        if cat_n >= max(3, len(CORE_CATALOG) - 3) and item_n >= 8:
+            return {
+                "categories_created": 0,
+                "items_created": 0,
+                "categories": cat_n,
+                "items": item_n,
+                "skipped": True,
+            }
 
     cats_created = 0
     items_created = 0

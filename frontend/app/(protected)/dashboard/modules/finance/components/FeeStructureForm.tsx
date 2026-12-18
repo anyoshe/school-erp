@@ -130,13 +130,17 @@ export default function FeeStructureForm({
     if (!currentSchool?.id) return;
     setLoading(true);
     try {
-      await api.post("/finance/items/ensure-catalog/").catch(() => null);
+      // Seed in parallel with reads; never wait on dedupe. Short timeout so Neon lag cannot hang the dialog.
+      const ensureP = api
+        .post("/finance/items/ensure-catalog/", {}, { timeout: 12000 })
+        .catch(() => null);
 
       const [catRes, itemRes, gradeRes] = await Promise.all([
-        api.get("/finance/categories/"),
-        api.get("/finance/items/", { params: { is_active: true } }),
-        api.get("/academics/grade-levels/"),
-      ]);
+        api.get("/finance/categories/", { timeout: 20000 }),
+        api.get("/finance/items/", { params: { is_active: true }, timeout: 20000 }),
+        api.get("/academics/grade-levels/", { timeout: 20000 }),
+        ensureP,
+      ]).then((rows) => rows.slice(0, 3) as any);
 
       const cats = asList(catRes.data) as FeeCategory[];
       const feeItems = asList(itemRes.data);
