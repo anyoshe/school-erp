@@ -35,7 +35,6 @@ CORE_CATALOG: tuple[dict[str, Any], ...] = (
         "is_mandatory": True,
         "items": (
             {"name": "Exams", "frequency": "per_term", "is_optional": False},
-            {"name": "Assessment books", "frequency": "per_term", "is_optional": True},
         ),
     },
     {
@@ -365,3 +364,204 @@ def merge_alias_fee_items(school, *, codes=None) -> dict:
 
 def ensure_optional_fee_catalog_items(school):
     return ensure_optional_fee_catalog(school)
+
+
+# ---------------------------------------------------------------------------
+# Deduplicate fee items (merge used rows, delete unused clones)
+# ---------------------------------------------------------------------------
+
+def _item_usage(item):
+    """How heavily this FeeItem is used (amounts / links)."""
+    from decimal import Decimal
+    from django.db.models import Sum
+    from apps.finance.models import FeeStructureItem, InvoiceLine, Expense
+
+    struct = FeeStructureItem.objects.filter(item=item).aggregate(
+        n=Sum("amount"), c=Sum("id")
+    )
+    # count rows
+    struct_count = FeeStructureItem.objects.filter(item=item).count()
+    struct_sum = FeeStructureItem.objects.filter(item=item).aggregate(s=Sum("amount"))["s"] or Decimal("0")
+    inv_count = InvoiceLine.objects.filter(item=item).count()
+    inv_sum = InvoiceLine.objects.filter(item=item).aggregate(s=Sum("amount"))["s"] or Decimal("0")
+    exp_count = Expense.objects.filter(related_fee_item=item).count()
+    total_amount = struct_sum + inv_sum
+    return {
+        "structure_count": struct_count,
+        "structure_sum": struct_sum,
+        "invoice_count": inv_count,
+        "invoice_sum": inv_sum,
+        "expense_count": exp_count,
+        "total_amount": total_amount,
+        "has_amounts": total_amount > 0 or struct_count > 0 or inv_count > 0 or exp_count > 0,
+        "score": float(total_amount) + struct_count * 10 + inv_count * 5 + exp_count * 3,
+    }
+
+
+def _canonical_preferred_category(norm_name: str) -> str | None:
+    for block in CORE_CATALOG:
+        for spec in block.get("items") or ():
+            if _norm(spec["name"]) == norm_name:
+                return block["category"]
+    for entry in CANONICAL_OPTIONALS:
+        if _norm(entry["item"]) == norm_name:
+            return entry["category"]
+    return None
+
+
+def _merge_item_into(winner, loser, *, dry_run: bool = False) -> dict:
+    """Re-point all FKs from loser -> winner then delete loser."""
+    from decimal import Decimal
+    from apps.finance.models import (
+        FeeStructureItem,
+        InvoiceLine,
+        Expense,
+        FeeStructure,
+        StudentFeeAssignment,
+    )
+
+    stats = {
+        "structure_lines_moved": 0,
+        "structure_lines_merged": 0,
+        "invoice_lines": 0,
+        "expenses": 0,
+        "assignments_json": 0,
+    }
+
+    if dry_run:
+        return stats
+
+    for fsi in list(FeeStructureItem.objects.filter(item=loser).select_related("structure")):
+        existing = FeeStructureItem.objects.filter(structure=fsi.structure, item=winner).first()
+        if existing:
+            if fsi.amount and (not existing.amount or fsi.amount > existing.amount):
+                existing.amount = fsi.amount
+                existing.save(update_fields=["amount"])
+            fsi.delete()
+            stats["structure_lines_merged"] += 1
+        else:
+            fsi.item = winner
+            fsi.save(update_fields=["item"])
+            stats["structure_lines_moved"] += 1
+
+    stats["invoice_lines"] = InvoiceLine.objects.filter(item=loser).update(item=winner)
+    stats["expenses"] = Expense.objects.filter(related_fee_item=loser).update(
+        related_fee_item=winner
+    )
+
+    for fs in FeeStructure.objects.filter(available_optional_items=loser):
+        fs.available_optional_items.remove(loser)
+        fs.available_optional_items.add(winner)
+
+    for asg in StudentFeeAssignment.objects.filter(selected_optional_items=loser):
+        asg.selected_optional_items.remove(loser)
+        asg.selected_optional_items.add(winner)
+
+    loser_key, winner_key = str(loser.id), str(winner.id)
+    for asg in StudentFeeAssignment.objects.exclude(item_amounts={}).iterator(chunk_size=100):
+        amounts = dict(asg.item_amounts or {})
+        if loser_key not in amounts:
+            continue
+        lost_val = Decimal(str(amounts.pop(loser_key) or 0))
+        cur = Decimal(str(amounts.get(winner_key) or 0))
+        amounts[winner_key] = str(cur + lost_val)
+        asg.item_amounts = amounts
+        asg.save(update_fields=["item_amounts"])
+        stats["assignments_json"] += 1
+
+    loser.delete()
+    return stats
+
+
+def dedupe_fee_items_for_school(school, *, dry_run: bool = False) -> dict:
+    """
+    Within one school:
+    - Group FeeItems by normalized name
+    - If multiple: keep the best (canonical category + highest usage)
+    - Merge losers that have amounts/usage into the keeper
+    - Delete losers with no amounts and no usage
+    """
+    from collections import defaultdict
+    from apps.finance.models import FeeItem, FeeCategory
+
+    ensure_fee_catalog(school)
+
+    items = list(
+        FeeItem.objects.filter(category__school=school).select_related("category")
+    )
+    groups: dict[str, list] = defaultdict(list)
+    for it in items:
+        groups[_norm(it.name)].append(it)
+
+    report = {
+        "school_id": str(school.id),
+        "groups_with_dupes": 0,
+        "merged": 0,
+        "deleted_unused": 0,
+        "kept": 0,
+        "details": [],
+    }
+
+    for norm_name, group in groups.items():
+        if len(group) < 2:
+            report["kept"] += len(group)
+            continue
+
+        report["groups_with_dupes"] += 1
+        preferred_cat = _canonical_preferred_category(norm_name)
+
+        def rank(it):
+            u = _item_usage(it)
+            cat_bonus = 50 if preferred_cat and it.category.name == preferred_cat else 0
+            active_bonus = 5 if it.is_active else 0
+            return (u["score"] + cat_bonus + active_bonus, u["has_amounts"], it.id)
+
+        ordered = sorted(group, key=rank, reverse=True)
+        winner = ordered[0]
+        report["kept"] += 1
+
+        detail = {
+            "name": winner.name,
+            "winner_id": str(winner.id),
+            "winner_category": winner.category.name,
+            "actions": [],
+        }
+
+        for loser in ordered[1:]:
+            usage = _item_usage(loser)
+            if usage["has_amounts"]:
+                stats = _merge_item_into(winner, loser, dry_run=dry_run)
+                report["merged"] += 1
+                detail["actions"].append(
+                    {
+                        "loser_id": str(loser.id),
+                        "category": loser.category.name,
+                        "action": "merge" if not dry_run else "would_merge",
+                        "usage": {k: str(v) for k, v in usage.items() if k != "score"},
+                        "stats": stats,
+                    }
+                )
+            else:
+                if not dry_run:
+                    loser.delete()
+                report["deleted_unused"] += 1
+                detail["actions"].append(
+                    {
+                        "loser_id": str(loser.id),
+                        "category": loser.category.name,
+                        "action": "delete_unused" if not dry_run else "would_delete_unused",
+                    }
+                )
+
+        report["details"].append(detail)
+
+    return report
+
+
+def dedupe_fee_items_all_schools(*, dry_run: bool = False) -> list:
+    from apps.school.models import School
+
+    results = []
+    for school in School.objects.all().iterator():
+        results.append(dedupe_fee_items_for_school(school, dry_run=dry_run))
+    return results

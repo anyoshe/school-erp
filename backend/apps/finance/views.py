@@ -972,10 +972,16 @@ class FeeItemViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=["post"], url_path="ensure-catalog")
     def ensure_catalog(self, request):
-        from apps.finance.fee_catalog import ensure_fee_catalog
+        from apps.finance.fee_catalog import ensure_fee_catalog, dedupe_fee_items_for_school
         from apps.school.support import selected_school
         school = selected_school(request)
         result = ensure_fee_catalog(school)
+        dedupe = dedupe_fee_items_for_school(school, dry_run=False)
+        result["dedupe"] = {
+            "merged": dedupe.get("merged"),
+            "deleted_unused": dedupe.get("deleted_unused"),
+            "groups_with_dupes": dedupe.get("groups_with_dupes"),
+        }
         return Response(result)
 
 
