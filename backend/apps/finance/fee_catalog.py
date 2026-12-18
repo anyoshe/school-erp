@@ -458,7 +458,7 @@ def _merge_item_into(winner, loser, *, dry_run: bool = False) -> dict:
         asg.selected_optional_items.add(winner)
 
     loser_key, winner_key = str(loser.id), str(winner.id)
-    for asg in StudentFeeAssignment.objects.exclude(item_amounts={}).iterator(chunk_size=100):
+    for asg in StudentFeeAssignment.objects.exclude(item_amounts={}):
         amounts = dict(asg.item_amounts or {})
         if loser_key not in amounts:
             continue
@@ -562,6 +562,6 @@ def dedupe_fee_items_all_schools(*, dry_run: bool = False) -> list:
     from apps.school.models import School
 
     results = []
-    for school in School.objects.all().iterator():
+    for school in School.objects.all().order_by("name"):
         results.append(dedupe_fee_items_for_school(school, dry_run=dry_run))
     return results
