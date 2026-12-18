@@ -69,7 +69,7 @@ class FeeItemCreateUpdateSerializer(serializers.ModelSerializer):
         model = FeeItem
         fields = [
             'id', 'category', 'name', 'description',
-            'frequency', 'is_active', 'is_statutory', 'grade_level_ids'
+            'frequency', 'is_active', 'is_statutory', 'is_optional', 'grade_level_ids'
         ]
 
     def validate_category(self, value):

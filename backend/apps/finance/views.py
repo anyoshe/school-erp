@@ -923,11 +923,13 @@ class FeeCategoryViewSet(viewsets.ModelViewSet):
         )
         if self.action == "list":
             try:
+                from apps.finance.fee_catalog import ensure_fee_catalog
                 from apps.finance.lunch import ensure_meals_fee_defaults
                 from apps.school.models import School
                 for sid in accessible_school_ids(self.request):
                     school = School.objects.filter(pk=sid).first()
                     if school is not None:
+                        ensure_fee_catalog(school)
                         ensure_meals_fee_defaults(school)
             except Exception:
                 pass
@@ -947,15 +949,34 @@ class FeeItemViewSet(viewsets.ModelViewSet):
         return FeeItemSerializer
 
     def get_queryset(self):
-        return self.queryset.filter(
+        qs = self.queryset.filter(
             category__school_id__in=accessible_school_ids(self.request)
         )
+        if self.action in ("list", "by_category"):
+            try:
+                from apps.finance.fee_catalog import ensure_fee_catalog
+                from apps.school.models import School
+                for sid in accessible_school_ids(self.request):
+                    school = School.objects.filter(pk=sid).first()
+                    if school is not None:
+                        ensure_fee_catalog(school)
+            except Exception:
+                pass
+        return qs
 
     @action(detail=False, methods=['get'], url_path='by-category/(?P<category_id>[^/.]+)')
     def by_category(self, request, category_id=None):
         items = self.get_queryset().filter(category_id=category_id)
         serializer = self.get_serializer(items, many=True)
         return Response(serializer.data)
+
+    @action(detail=False, methods=["post"], url_path="ensure-catalog")
+    def ensure_catalog(self, request):
+        from apps.finance.fee_catalog import ensure_fee_catalog
+        from apps.school.support import selected_school
+        school = selected_school(request)
+        result = ensure_fee_catalog(school)
+        return Response(result)
 
 
 def create_invoice_lines(invoice: Invoice, assignment: StudentFeeAssignment, proportion: Decimal = Decimal('1')):
