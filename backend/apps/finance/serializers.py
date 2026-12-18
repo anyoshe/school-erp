@@ -60,6 +60,20 @@ class FeeItemSerializer(serializers.ModelSerializer):
             'frequency', 'is_active', 'is_statutory', 'is_optional', 'grade_levels'
         ]
 
+
+class FeeItemLiteSerializer(serializers.ModelSerializer):
+    """Compact fee-item payload for forms that do not need grade details."""
+    category = FeeCategoryLiteSerializer(read_only=True)
+    category_name = serializers.CharField(source='category.name', read_only=True)
+
+    class Meta:
+        model = FeeItem
+        fields = [
+            "id", "category", "name", "category_name", "frequency",
+            "is_active", "is_statutory", "is_optional",
+        ]
+
+
 class FeeItemCreateUpdateSerializer(serializers.ModelSerializer):
     grade_level_ids = serializers.PrimaryKeyRelatedField(
         many=True, queryset=GradeLevel.objects.all(), required=False, write_only=True
@@ -148,8 +162,15 @@ class FeeStructureItemLiteSerializer(serializers.ModelSerializer):
         try:
             if bool(getattr(obj.item, "is_optional", False)):
                 return True
-            structure = getattr(obj, "structure", None)
+            structure = self.context.get("fee_structure") or getattr(
+                obj, "structure", None
+            )
             if structure is not None:
+                cached = getattr(structure, "_prefetched_objects_cache", {}).get(
+                    "available_optional_items"
+                )
+                if cached is not None:
+                    return any(item.pk == obj.item_id for item in cached)
                 return structure.available_optional_items.filter(pk=obj.item_id).exists()
             return False
         except Exception:
@@ -222,6 +243,10 @@ class FeeStructureSerializer(serializers.ModelSerializer):
 
     total_amount = serializers.SerializerMethodField()
 
+    def to_representation(self, instance):
+        self.context["fee_structure"] = instance
+        return super().to_representation(instance)
+
     def get_grade_level(self, obj):
         g = obj.grade_level
         if not g:
@@ -258,7 +283,7 @@ class FeeStructureSerializer(serializers.ModelSerializer):
 
 class FeeStructureItemWriteSerializer(serializers.Serializer):
     """Minimal write shape for structure lines — avoids nested read-only fields."""
-    item = serializers.PrimaryKeyRelatedField(queryset=FeeItem.objects.all())
+    item = serializers.IntegerField(min_value=1)
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
 
 
@@ -313,11 +338,27 @@ class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"school": "School must match the selected school."}
             )
-        for item_data in attrs.get("structure_items", []):
-            if item_data["item"].category.school_id != school.id:
-                raise serializers.ValidationError(
-                    {"structure_items": "Fee items must belong to the selected school."}
-                )
+        items_data = attrs.get("structure_items", [])
+        item_ids = [item_data["item"] for item_data in items_data]
+        if len(item_ids) != len(set(item_ids)):
+            raise serializers.ValidationError(
+                {"structure_items": "Each fee item may only be added once."}
+            )
+        if item_ids:
+            items_by_id = {
+                item.pk: item
+                for item in FeeItem.objects.filter(pk__in=item_ids).select_related("category")
+            }
+            for item_data in items_data:
+                item = items_by_id.get(item_data["item"])
+                if item is None:
+                    raise serializers.ValidationError(
+                        {"structure_items": "A selected fee item no longer exists."}
+                    )
+                if item.category.school_id != school.id:
+                    raise serializers.ValidationError(
+                        {"structure_items": "Fee items must belong to the selected school."}
+                    )
         return attrs
 
     @transaction.atomic
@@ -375,13 +416,16 @@ class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
         return instance
 
     def _save_items(self, structure, items_data):
-        """Helper to create FeeStructureItems"""
-        for item_datum in items_data:
-            FeeStructureItem.objects.create(
-                structure=structure,
-                item=item_datum['item'],
-                amount=item_datum['amount']
-            )
+        FeeStructureItem.objects.bulk_create(
+            [
+                FeeStructureItem(
+                    structure=structure,
+                    item_id=item_datum["item"],
+                    amount=item_datum["amount"],
+                )
+                for item_datum in items_data
+            ]
+        )
 
 # --- Payment Plan Serializers ---
 class PaymentPlanSerializer(serializers.ModelSerializer):

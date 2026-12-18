@@ -9,14 +9,14 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from django_filters.rest_framework import DjangoFilterBackend
-from django.db.models import Q, Prefetch
+from django.db.models import Q, Prefetch, Sum
 from .models import (
     FeeCategory, FeeItem, FeeStructure, StudentFeeAssignment, PaymentPlan,
     Invoice, InvoiceLine, Payment
 )
 from .serializers import (
     FeeCategorySerializer, FeeCategoryLiteSerializer, FeeCategoryCreateUpdateSerializer,
-    FeeItemSerializer, FeeItemCreateUpdateSerializer,
+    FeeItemSerializer, FeeItemLiteSerializer, FeeItemCreateUpdateSerializer,
     FeeStructureSerializer, FeeStructureListSerializer, FeeStructureCreateUpdateSerializer,
     StudentFeeAssignmentSerializer, StudentFeeAssignmentCreateUpdateSerializer,
     InvoiceSerializer, InvoiceCreateUpdateSerializer,
@@ -936,12 +936,16 @@ class FeeItemViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action in ['create', 'update', 'partial_update']:
             return FeeItemCreateUpdateSerializer
+        if self.action == "list" and self.request.query_params.get("lite") == "1":
+            return FeeItemLiteSerializer
         return FeeItemSerializer
 
     def get_queryset(self):
         qs = self.queryset.filter(
             category__school_id__in=accessible_school_ids(self.request)
         )
+        if self.action == "list" and self.request.query_params.get("lite") == "1":
+            qs = qs.prefetch_related(None)
         # Listing must stay fast (Neon); seeding is POST ensure-catalog only.
         return qs
 
@@ -1028,8 +1032,24 @@ class FeeStructureViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         self.perform_create(serializer)
-        # Fast response body (avoid re-serializing heavy nested trees)
-        out = FeeStructureSerializer(serializer.instance, context={"request": request})
+        from .models import FeeStructureItem
+
+        created = (
+            FeeStructure.objects.filter(pk=serializer.instance.pk)
+            .select_related("grade_level")
+            .annotate(items_total=Sum("structure_items__amount"))
+            .prefetch_related(
+                Prefetch(
+                    "structure_items",
+                    queryset=FeeStructureItem.objects.select_related(
+                        "item", "item__category"
+                    ),
+                ),
+                "available_optional_items",
+            )
+            .get()
+        )
+        out = FeeStructureSerializer(created, context={"request": request})
         headers = self.get_success_headers(out.data)
         return Response(out.data, status=status.HTTP_201_CREATED, headers=headers)
 

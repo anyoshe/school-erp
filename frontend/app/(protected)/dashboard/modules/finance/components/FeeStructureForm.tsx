@@ -130,21 +130,39 @@ export default function FeeStructureForm({
     if (!currentSchool?.id) return;
     setLoading(true);
     try {
-      // Seed in parallel with reads; never wait on dedupe. Short timeout so Neon lag cannot hang the dialog.
-      const ensureP = api
-        .post("/finance/items/ensure-catalog/", {}, { timeout: 12000 })
-        .catch(() => null);
-
       const [catRes, itemRes, gradeRes] = await Promise.all([
         api.get("/finance/categories/", { timeout: 20000 }),
-        api.get("/finance/items/", { params: { is_active: true }, timeout: 20000 }),
-        api.get("/academics/grade-levels/", { timeout: 20000 }),
-        ensureP,
-      ]).then((rows) => rows.slice(0, 3) as any);
+        api.get("/finance/items/", {
+          params: { is_active: true, lite: 1 },
+          timeout: 20000,
+        }),
+        api.get("/academics/grade-levels/", {
+          params: { lite: 1 },
+          timeout: 20000,
+        }),
+      ]);
 
-      const cats = asList(catRes.data) as FeeCategory[];
-      const feeItems = asList(itemRes.data);
+      let cats = asList(catRes.data) as FeeCategory[];
+      let feeItems = asList(itemRes.data);
       const grades = asList(gradeRes.data);
+
+      if (cats.length < 7 || feeItems.length < 8) {
+        await api.post(
+          "/finance/items/ensure-catalog/",
+          {},
+          { timeout: 20000 }
+        );
+        const [seededCategories, seededItems] = await Promise.all([
+          api.get("/finance/categories/", { timeout: 20000 }),
+          api.get("/finance/items/", {
+            params: { is_active: true, lite: 1 },
+            timeout: 20000,
+          }),
+        ]);
+        cats = asList(seededCategories.data) as FeeCategory[];
+        feeItems = asList(seededItems.data);
+      }
+
       setCategories(
         [...cats].sort(
           (a, b) =>

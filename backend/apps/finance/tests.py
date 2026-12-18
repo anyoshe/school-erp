@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 from django.test import SimpleTestCase
 
 from .clearance import find_fee_structure
-from .serializers import InvoiceDetailSerializer
+from .serializers import FeeItemLiteSerializer, InvoiceDetailSerializer
 
 
 class RelatedList(list):
@@ -117,3 +117,27 @@ class InvoiceDetailSerializerTests(SimpleTestCase):
         )
 
         self.assertEqual(InvoiceDetailSerializer().get_unallocated_paid(invoice), 30)
+
+
+class FeeItemLiteSerializerTests(SimpleTestCase):
+    def test_serializes_form_fields_without_nested_grade_details(self):
+        item = SimpleNamespace(
+            id=7,
+            name="Tuition",
+            category=SimpleNamespace(
+                id=3,
+                name="Academic",
+                is_mandatory=True,
+                display_order=1,
+            ),
+            frequency="per_term",
+            is_active=True,
+            is_statutory=False,
+            is_optional=False,
+        )
+
+        data = FeeItemLiteSerializer(item).data
+
+        self.assertEqual(data["category"]["name"], "Academic")
+        self.assertEqual(data["name"], "Tuition")
+        self.assertNotIn("grade_levels", data)
