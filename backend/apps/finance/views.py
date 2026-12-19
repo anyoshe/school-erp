@@ -1671,17 +1671,29 @@ class AwaitingClearanceView(APIView):
         """Light list — prepare billing only when cashier opens a student."""
         from apps.students.models import Student
         from apps.finance.models import Invoice
-        from django.db.models import Sum, DecimalField, Value
+        from django.db.models import Sum, DecimalField, Value, Q
         from django.db.models.functions import Coalesce
+        from apps.school.support import selected_school, accessible_school_ids
 
-        school_ids = _resolve_school_ids(request)
+        # Prefer the active school header so the queue matches the switcher
+        school_ids = []
+        try:
+            school = selected_school(request)
+            if school is not None:
+                school_ids = [school.id]
+        except Exception:
+            school = None
+        if not school_ids:
+            school_ids = list(accessible_school_ids(request))
+
+        # PENDING_CLEARANCE for this school (continuing + admissions)
         qs = list(
             Student.objects.filter(
                 school_id__in=school_ids,
                 status="PENDING_CLEARANCE",
             )
             .select_related("current_class", "fee_structure", "fee_structure__grade_level")
-            .order_by("-admission_date")[:200]
+            .order_by("-admission_date", "-id")[:200]
         )
         ids = [s.id for s in qs]
         inv_map = {}
@@ -1830,7 +1842,17 @@ class AwaitingClearanceView(APIView):
                 "billing_error": None if (fs or due) else "No structure for grade",
                 "billing_ready": bool(due or paid or fs),
             })
-        return Response({"count": len(rows), "results": rows})
+        pending_count = Student.objects.filter(
+            school_id__in=school_ids, status="PENDING_CLEARANCE"
+        ).count()
+        return Response({
+            "count": len(rows),
+            "results": rows,
+            "meta": {
+                "school_ids": [str(s) for s in school_ids],
+                "pending_clearance_in_school": pending_count,
+            },
+        })
 
 
 

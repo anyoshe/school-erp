@@ -82,7 +82,9 @@ export default function FinanceClearancePage() {
     enabled: !!schoolId,
     queryFn: async () => {
       const res = await api.get("/finance/awaiting-clearance/", { headers });
-      return asList(res.data?.results ?? res.data);
+      const list = asList(res.data?.results ?? res.data);
+      (list as any)._meta = res.data?.meta || null;
+      return list;
     },
   });
 
@@ -575,7 +577,14 @@ export default function FinanceClearancePage() {
           {listQ.isLoading ? (
             <p className="p-6 text-sm text-muted-foreground">Loading clearance queue…</p>
           ) : rows.length === 0 ? (
-            <p className="p-8 text-center text-sm text-muted-foreground">No one awaiting clearance.</p>
+            <div className="p-8 text-center text-sm text-muted-foreground space-y-2">
+              <p>No one awaiting clearance for this school.</p>
+              <p className="text-xs">
+                Confirm the school switcher is the school where you registered learners.
+                Students must have status <strong>PENDING_CLEARANCE</strong>.
+                On Students, set status filter to &quot;Pending finance clearance&quot; or &quot;All&quot;.
+              </p>
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
