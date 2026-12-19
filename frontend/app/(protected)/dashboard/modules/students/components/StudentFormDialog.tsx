@@ -570,9 +570,9 @@ export default function StudentFormDialog({
                   <section className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-4">
                     <h3 className="text-sm font-semibold text-amber-900">Fees (continuing / mid-term)</h3>
                     <p className="text-xs text-amber-800">
-                      Select this term&apos;s fee structure and enter amount already paid. If paid &gt; 0 the
-                      student is <strong>ACTIVE</strong>. If paid is 0 and there is a balance, they go to the{" "}
-                      <strong>clearance list</strong>.
+                      Select this term&apos;s fee structure and enter amount already paid. If a balance
+                      remains after that payment, the learner goes to <strong>Finance → Clearance</strong>.
+                      Zero balance → <strong>Active</strong> on the students list.
                     </p>
                     <FormField
                       control={form.control}
@@ -636,9 +636,9 @@ export default function StudentFormDialog({
                         </p>
                         <p className="text-muted-foreground">
                           Status after save:{" "}
-                          {amountPaidNum > 0 || estimatedBalance <= 0
-                            ? "ACTIVE"
-                            : "PENDING_CLEARANCE (clearance list)"}
+                          {estimatedBalance > 0
+                            ? "PENDING_CLEARANCE (Finance → Clearance)"
+                            : "ACTIVE (Students list)"}
                         </p>
                       </div>
                     )}

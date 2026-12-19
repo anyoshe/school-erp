@@ -295,10 +295,12 @@ student, user=None, academic_year=None, period_name=None):
     student.refresh_from_db()
 
     structure = None
-    if student.fee_structure_id and academic_year and period_name:
+    # Continuing / mid-term: linked fee_structure is authoritative
+    if student.fee_structure_id:
         linked_structure = student.fee_structure
-        if fee_structure_matches(student, linked_structure, academic_year, period_name):
-            structure = linked_structure
+        academic_year = academic_year or getattr(linked_structure, "academic_year", None) or None
+        period_name = period_name or getattr(linked_structure, "period_name", None) or None
+        structure = linked_structure
 
     if structure is None:
         structure = find_fee_structure(student, academic_year, period_name)

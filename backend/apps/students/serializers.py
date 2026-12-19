@@ -531,14 +531,13 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
                     bal = Decimal("0")
                 balance += bal
 
-            # Status rules (continuing students):
-            # - amount_paid > 0 → ACTIVE (has payment history on the books)
-            # - no matching structure or an outstanding balance → PENDING_CLEARANCE
-            # - balance <= 0 → ACTIVE (fully settled)
-            if amount_paid > 0 or (balance <= 0 and not billing.get("error")):
-                student.status = "ACTIVE"
-            else:
+            # Status rules (continuing + finance parity with admissions):
+            # - outstanding balance OR billing incomplete → PENDING_CLEARANCE (clearance list)
+            # - balance fully settled → ACTIVE (active student list)
+            if balance > 0 or billing.get("error"):
                 student.status = "PENDING_CLEARANCE"
+            else:
+                student.status = "ACTIVE"
             student.save(update_fields=["status"])
 
         return student
