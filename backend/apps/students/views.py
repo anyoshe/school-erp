@@ -1,3 +1,4 @@
+from rest_framework import status
 from decimal import Decimal
 from rest_framework import viewsets
 from rest_framework.pagination import PageNumberPagination
@@ -106,8 +107,34 @@ class StudentViewSet(viewsets.ModelViewSet):
             if related and related_school_id and related_school_id != school.id:
                 raise PermissionDenied(f"{field} must belong to the selected school.")
 
+    def create(self, request, *args, **kwargs):
+        """Continuing intake — always require school context; surface field errors."""
+        from rest_framework.exceptions import ValidationError as DRFValidationError
+        school = selected_school(request)
+        if school is None:
+            return Response(
+                {"school": ["Select a school in the switcher before adding a student."]},
+                status=400,
+            )
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            self._validate_school_relations(serializer.validated_data, school)
+        except PermissionDenied as exc:
+            return Response({"detail": str(exc)}, status=400)
+        self.perform_create(serializer)
+        out = self.get_serializer(serializer.instance).data
+        # Help UI confirm persistence
+        out["school"] = str(school.id)
+        out["school_name"] = school.name
+        headers = self.get_success_headers(out)
+        return Response(out, status=status.HTTP_201_CREATED, headers=headers)
+
     def perform_create(self, serializer):
         school = selected_school(self.request)
+        if school is None:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"school": "No school selected."})
         self._validate_school_relations(serializer.validated_data, school)
         serializer.save(school=school)
 

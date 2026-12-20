@@ -69,7 +69,7 @@ const studentSchema = z.object({
   primary_guardian_email: z.string().optional(),
   primary_guardian_relationship: z.string().min(1, "Relationship is required"),
   primary_guardian_id_number: z.string().optional(),
-  // Continuating / mid-term finance (create only)
+  // Continuing / mid-term finance (required on create — checked in submit)
   fee_structure_id: z.string().optional(),
   amount_paid: z.string().optional(),
 });
@@ -255,6 +255,25 @@ export default function StudentFormDialog({
   const onSubmit = async (values: StudentFormValues) => {
     setSaving(true);
     try {
+      if (!isEdit) {
+        if (!values.current_class?.trim()) {
+          form.setError("current_class", { message: "Class / grade is required" });
+          toast.error("Class / grade is required");
+          setSaving(false);
+          return;
+        }
+        if (!values.fee_structure_id?.trim()) {
+          form.setError("fee_structure_id", { message: "Fee structure is required" });
+          toast.error("Select a fee structure for this term so the learner can go to clearance or active");
+          setSaving(false);
+          return;
+        }
+        if (!values.primary_guardian_name?.trim() || !values.primary_guardian_phone?.trim()) {
+          toast.error("Primary guardian name and phone are required");
+          setSaving(false);
+          return;
+        }
+      }
       const payload: Record<string, unknown> = {};
       const keys: (keyof StudentFormValues)[] = [
         "first_name",
@@ -319,12 +338,15 @@ export default function StudentFormDialog({
           toast.success("Student updated");
         } else {
           const created = await studentService.create(fd as any);
-          toast.success(
+          if (!created?.id) {
+            throw new Error("Server did not return a student id — not saved");
+          }
+          const where =
             created.status === "PENDING_CLEARANCE"
-              ? "Student registered — pending finance clearance"
-              : created.status === "ACTIVE"
-                ? "Student registered as ACTIVE"
-                : "Student registered"
+              ? "Finance → Clearance"
+              : "Students → Active";
+          toast.success(
+            `${created.first_name || "Student"} ${created.last_name || ""} · ${created.admission_number || ""} · ${(created as any).school_name || "saved"} → ${where}`.replace(/\s+/g, " ").trim()
           );
         }
       } else {
@@ -333,12 +355,15 @@ export default function StudentFormDialog({
           toast.success("Student updated");
         } else {
           const created = await studentService.create(payload);
-          toast.success(
+          if (!created?.id) {
+            throw new Error("Server did not return a student id — not saved");
+          }
+          const where =
             created.status === "PENDING_CLEARANCE"
-              ? "Student registered — pending finance clearance"
-              : created.status === "ACTIVE"
-                ? "Student registered as ACTIVE"
-                : "Student registered"
+              ? "Finance → Clearance"
+              : "Students → Active";
+          toast.success(
+            `${created.first_name || "Student"} ${created.last_name || ""} · ${created.admission_number || ""} · ${(created as any).school_name || "saved"} → ${where}`.replace(/\s+/g, " ").trim()
           );
         }
       }
@@ -368,7 +393,7 @@ export default function StudentFormDialog({
           <DialogDescription>
             {isEdit
               ? "Update learner and guardian details."
-              : "Register a learner already in school (mid-term / transfer). Admission number is assigned automatically. Attach fee structure and amount already paid so Finance balances stay correct."}
+              : "Register a continuing / mid-term learner. Required: name, gender, DOB, grade, boarding, guardian, and this term fee structure. They appear on Finance → Clearance if a balance remains, otherwise Students → Active."}
           </DialogDescription>
         </DialogHeader>
 
@@ -579,7 +604,7 @@ export default function StudentFormDialog({
                       name="fee_structure_id"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Fee structure</FormLabel>
+                          <FormLabel>Fee structure *</FormLabel>
                           <Select onValueChange={field.onChange} value={field.value || ""}>
                             <FormControl>
                               <SelectTrigger>

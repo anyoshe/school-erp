@@ -352,6 +352,16 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
     full_name = serializers.ReadOnlyField()
     guardians = StudentGuardianSerializer(many=True, required=False)
     medical_record = MedicalRecordSerializer(source='student_medical_record', required=False)
+    # Prevent clash: model.academic_year is FK; intake sends structure year as string
+    academic_year = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    term = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    fee_structure_id = serializers.UUIDField(required=False, allow_null=True, write_only=True)
+    amount_paid = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    primary_guardian_name = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    primary_guardian_phone = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    primary_guardian_email = serializers.EmailField(required=False, allow_blank=True, write_only=True)
+    primary_guardian_relationship = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    primary_guardian_id_number = serializers.CharField(required=False, allow_blank=True, write_only=True)
 
     def validate_photo(self, image):
         if image:
@@ -369,6 +379,12 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             'photo': {'required': False},
             'alumni': {'read_only': True},
+            'first_name': {'required': True},
+            'last_name': {'required': True},
+            'gender': {'required': True},
+            'date_of_birth': {'required': True},
+            'boarding_status': {'required': True},
+            'current_class': {'required': True},
         }
 
     FK_NULLABLE = (
@@ -400,6 +416,76 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
         validated_data.pop("student_medical_record", None)
         return validated_data
 
+    def validate(self, attrs):
+        """Continuing intake must capture the same essentials as enrollment."""
+        request = self.context.get("request")
+        is_create = self.instance is None
+
+        school = attrs.get("school")
+        if school is None and request is not None:
+            try:
+                school = selected_school(request)
+            except Exception:
+                school = None
+        if is_create and school is None:
+            raise serializers.ValidationError(
+                {
+                    "school": (
+                        "No school selected. Choose the school in the switcher "
+                        "and try again."
+                    )
+                }
+            )
+
+        if is_create:
+            missing = {}
+            if not attrs.get("first_name"):
+                missing["first_name"] = "First name is required."
+            if not attrs.get("last_name"):
+                missing["last_name"] = "Last name is required."
+            if not attrs.get("gender"):
+                missing["gender"] = "Gender is required."
+            if not attrs.get("date_of_birth"):
+                missing["date_of_birth"] = "Date of birth is required."
+            if not attrs.get("boarding_status"):
+                missing["boarding_status"] = "Boarding status is required."
+            if not attrs.get("current_class"):
+                missing["current_class"] = "Class / grade is required."
+
+            raw = getattr(self, "initial_data", {}) or {}
+            if not isinstance(raw, dict):
+                try:
+                    raw = dict(raw)
+                except Exception:
+                    raw = {}
+            g_name = (raw.get("primary_guardian_name") or attrs.get("primary_guardian_name") or "").strip()
+            g_phone = (raw.get("primary_guardian_phone") or attrs.get("primary_guardian_phone") or "").strip()
+            if not g_name:
+                missing["primary_guardian_name"] = "Primary guardian name is required."
+            if not g_phone:
+                missing["primary_guardian_phone"] = "Primary guardian phone is required."
+
+            fs = raw.get("fee_structure_id") or raw.get("fee_structure") or attrs.get("fee_structure_id")
+            if not fs and not attrs.get("fee_structure"):
+                missing["fee_structure_id"] = (
+                    "Fee structure is required for continuing students so Finance "
+                    "can place them on clearance or active."
+                )
+
+            if missing:
+                raise serializers.ValidationError(missing)
+
+            # Grade must belong to active school
+            grade = attrs.get("current_class")
+            if grade is not None and school is not None:
+                g_school = getattr(grade, "school_id", None)
+                if g_school and g_school != school.id:
+                    raise serializers.ValidationError(
+                        {"current_class": "Selected grade does not belong to this school."}
+                    )
+
+        return attrs
+
     def create(self, validated_data):
         from decimal import Decimal
         from django.db import transaction
@@ -408,6 +494,10 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
         validated_data = self._clean_fk_blanks(validated_data)
         request = self.context["request"]
         school = validated_data.get("school") or selected_school(request)
+        if school is None:
+            raise serializers.ValidationError(
+                {"school": "No school selected. Use the school switcher and retry."}
+            )
         validated_data["school"] = school
         validated_data["created_by"] = request.user
 
@@ -440,12 +530,13 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
             validated_data["admission_number"] = generate_unique_admission_number(school)
 
         # Strip non-model extras if present
+        # Keep copies for billing / guardian before stripping write-only extras
+        intake_academic_year = validated_data.pop("academic_year", None)
+        intake_term = validated_data.pop("term", None)
         for k in (
             "amount_paid",
             "opening_amount_paid",
             "fee_structure_id",
-            "academic_year",
-            "term",
             "enrollment_academic_year",
             "enrollment_term",
             "primary_guardian_name",
@@ -455,6 +546,8 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
             "primary_guardian_id_number",
         ):
             validated_data.pop(k, None)
+        # Never assign string year onto AcademicYear FK
+        validated_data.pop("academic_year", None)
 
         # Attach fee structure before save when provided
         if fee_structure_id:

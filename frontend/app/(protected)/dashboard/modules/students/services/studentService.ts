@@ -120,8 +120,14 @@ export const studentService = {
 
   async create(payload: any) {
     const { data } = await api.post("/students/", payload);
-    const cached = readJSON(LOCAL_KEY);
-    writeJSON(LOCAL_KEY, [...cached, data]);
+    if (!data?.id) {
+      throw new Error("Create failed: no student id returned from server");
+    }
+    // Do not trust local cache as source of truth — list reloads from API
+    try {
+      const cached = readJSON(LOCAL_KEY);
+      writeJSON(LOCAL_KEY, [...cached.filter((s: any) => s.id !== data.id), data]);
+    } catch { /* ignore */ }
     return data;
   },
 
