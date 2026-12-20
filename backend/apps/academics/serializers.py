@@ -90,7 +90,7 @@ class SectionSerializer(serializers.ModelSerializer):
 class StreamSerializer(serializers.ModelSerializer):
     class Meta:
         model = Stream
-        fields = ['id', 'grade_level', 'name',  'capacity', 'is_active']
+        fields = ['id', 'grade_level', 'name', 'capacity', 'is_active']
 
 
 class GradeLevelLiteSerializer(serializers.ModelSerializer):

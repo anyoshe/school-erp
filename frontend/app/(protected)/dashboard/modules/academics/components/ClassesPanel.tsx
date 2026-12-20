@@ -75,7 +75,6 @@ export function ClassesPanel({
     name: "", short_name: "", order: 1, education_level: "PRIMARY", curriculum: 0,
   });
   const [secName, setSecName] = useState("A");
-  const [secCap, setSecCap] = useState("");
   const [streamName, setStreamName] = useState("");
   const [register, setRegister] = useState<{
     grade: GradeLevel;
@@ -130,13 +129,11 @@ export function ClassesPanel({
       createSection({
         grade_level: sectionFor!.id,
         name: secName.trim(),
-        capacity: secCap ? Number(secCap) : undefined,
       }),
     onSuccess: () => {
       toast.success("Section added");
       setSectionFor(null);
       setSecName("A");
-      setSecCap("");
       onRefresh();
     },
     onError: () => toast.error("Could not add section"),
@@ -260,7 +257,6 @@ export function ClassesPanel({
                             <span className="font-medium">{s.name}</span>
                             <span className="text-muted-foreground ml-1">
                               {s.student_count ?? 0}
-                              {s.capacity != null ? `/${s.capacity}` : ""}
                             </span>
                           </button>
                           <select
@@ -366,15 +362,11 @@ export function ClassesPanel({
       {/* New section */}
       <Dialog open={!!sectionFor} onOpenChange={(v) => !v && setSectionFor(null)}>
         <DialogContent className="w-[calc(100%-1.25rem)] rounded-2xl sm:max-w-md">
-          <DialogHeader><DialogTitle>Educational section for {sectionFor?.name}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Educational section for {sectionFor?.name}</DialogTitle><p className="text-sm text-muted-foreground">Sections represent educational stages and have no capacity limit. Use streams for class groups and capacity.</p></DialogHeader>
           <div className="space-y-3 py-2">
             <div>
               <Label>Section name</Label>
               <Input value={secName} onChange={(e) => setSecName(e.target.value)} placeholder="Preschool, Lower Primary, Upper Primary…" />
-            </div>
-            <div>
-              <Label>Capacity (optional)</Label>
-              <Input type="number" min={1} value={secCap} onChange={(e) => setSecCap(e.target.value)} placeholder="e.g. 40" />
             </div>
           </div>
           <DialogFooter>

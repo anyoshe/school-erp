@@ -41,7 +41,6 @@ export type Section = {
   id: number;
   grade_level: number;
   name: string;
-  capacity?: number | null;
   is_active: boolean;
   student_count?: number;
   class_teacher?: string | null;
@@ -118,7 +117,6 @@ export async function createGradeLevel(payload: Record<string, unknown>) {
 export async function createSection(payload: {
   grade_level: number;
   name: string;
-  capacity?: number;
 }) {
   const { data } = await api.post("/academics/sections/", {
     ...payload,

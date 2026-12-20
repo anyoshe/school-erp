@@ -671,9 +671,7 @@ export default function StudentFormDialog({
                     name="section"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>
-                          {isEdit ? "Section" : <RequiredLabel>Section</RequiredLabel>}
-                        </FormLabel>
+                        <FormLabel>{isEdit ? "Educational section" : <RequiredLabel>Educational section</RequiredLabel>}</FormLabel>
                         <Select
                           onValueChange={field.onChange}
                           value={field.value || ""}
@@ -698,8 +696,8 @@ export default function StudentFormDialog({
                         {sectionsError ? (
                           <p role="alert" className="text-sm text-destructive">{sectionsError}</p>
                         ) : !sectionsLoading && selectedClass && sections.length === 0 ? (
-                          <p className="text-xs text-muted-foreground">
-                            No sections are configured for this class. Add one in Academics before registering.
+                            <p className="text-xs text-muted-foreground">
+                            No educational sections are configured for this grade. Add one in Academics before registering.
                           </p>
                         ) : null}
                       </FormItem>
@@ -710,7 +708,7 @@ export default function StudentFormDialog({
                     name="stream"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Stream</FormLabel>
+                        <FormLabel>Stream (optional class group)</FormLabel>
                         <Select onValueChange={field.onChange} value={field.value || ""} disabled={!selectedClass || streamsLoading}>
                           <FormControl><SelectTrigger><SelectValue placeholder={streamsLoading ? "Loading streams…" : "Select stream (optional)"} /></SelectTrigger></FormControl>
                           <SelectContent>{streams.map((stream) => <SelectItem key={String(stream.id)} value={String(stream.id)}>{stream.name}</SelectItem>)}</SelectContent>

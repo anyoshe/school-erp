@@ -85,7 +85,7 @@ const ClassLogisticsStep = ({
 
       {/* Section and stream are separate class placement values. */}
       <div>
-        <Label>Section *</Label>
+        <Label>Educational section *</Label>
         <Select
           value={formData.section ?? ""}
           onValueChange={(value) => updateForm("section", value)}
@@ -98,10 +98,10 @@ const ClassLogisticsStep = ({
             ))}
           </SelectContent>
         </Select>
-        {sectionsError ? <p role="alert" className="text-xs text-destructive mt-1">{sectionsError}</p> : !sectionsLoading && formData.current_class && sections.length === 0 ? <p className="text-xs text-muted-foreground mt-1">No sections are configured for this class. Add one in Academics before enrolling.</p> : null}
+        {sectionsError ? <p role="alert" className="text-xs text-destructive mt-1">{sectionsError}</p> : !sectionsLoading && formData.current_class && sections.length === 0 ? <p className="text-xs text-muted-foreground mt-1">No educational sections are configured for this grade. Add one in Academics before enrolling.</p> : null}
       </div>
       <div>
-        <Label>Stream</Label>
+        <Label>Stream (optional class group)</Label>
         <Select value={formData.stream ?? ""} onValueChange={(value) => updateForm("stream", value)} disabled={!formData.current_class || streamsLoading}>
           <SelectTrigger><SelectValue placeholder={streamsLoading ? "Loading streams…" : "Select stream (optional)"} /></SelectTrigger>
           <SelectContent>{streams.map((stream) => <SelectItem key={String(stream.id)} value={String(stream.id)}>{stream.name}</SelectItem>)}</SelectContent>

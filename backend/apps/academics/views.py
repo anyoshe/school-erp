@@ -312,8 +312,22 @@ class GradeLevelViewSet(viewsets.ModelViewSet):
                 "id", "name", "short_name", "order", "code", "curriculum_id", "school_id"
             )
 
-        from django.db.models import Prefetch
         from .models import Section
+
+        # Backfill standard sections for existing schools as they open Academics.
+        # This is idempotent and does not create or modify school-defined streams.
+        standard_sections = (
+            "Pre School", "Lower Primary", "Upper Primary", "Junior School", "Senior School"
+        )
+        for grade in queryset.iterator():
+            for section_name in standard_sections:
+                Section.objects.get_or_create(
+                    grade_level=grade,
+                    name=section_name,
+                    defaults={"is_active": True},
+                )
+
+        from django.db.models import Prefetch
         return queryset.select_related("curriculum", "school").prefetch_related(
             Prefetch(
                 "sections",
