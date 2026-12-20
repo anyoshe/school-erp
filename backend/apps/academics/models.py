@@ -244,11 +244,6 @@ class Section(models.Model):
     description = models.TextField(
         blank=True
     )
-    capacity = models.PositiveIntegerField(
-        null=True,
-        blank=True
-    )
-
     is_active = models.BooleanField(
         default=True
     )

@@ -57,7 +57,6 @@ class SectionSerializer(serializers.ModelSerializer):
             "grade_level",
             "name",
             "description",
-            "capacity",
             "is_active",
             "student_count",
             "class_teacher",

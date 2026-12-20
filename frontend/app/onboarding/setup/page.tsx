@@ -1132,7 +1132,8 @@ function SetupWizardContent() {
 
                 {/* Per Grade Level Sections & Streams */}
                 <div>
-                  <label className="block font-semibold text-lg mb-6">Sections & Streams per Grade Level</label>
+                  <label className="block font-semibold text-lg mb-2">Educational sections & streams</label>
+                  <p className="text-sm text-gray-600 mb-6">Standard sections are loaded for each grade during setup. Add a section only when your school needs another division. Streams are optional class groups such as Blue, A, or West and are configured later in Academics.</p>
                   {gradeLevels
                     .filter(g => formData.selectedGradeLevelIds.includes(g.id))
                     .map((grade) => (
@@ -1142,7 +1143,8 @@ function SetupWizardContent() {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                           {/* Sections */}
                           <div>
-                            <label className="block text-sm font-medium mb-3">Educational sections</label>
+                            <label className="block text-sm font-medium mb-3">Additional sections</label>
+                            <p className="text-xs text-gray-500 mb-2">Pre School, Lower Primary, Upper Primary, Junior School, and Senior School are added automatically.</p>
                             <div className="flex flex-wrap gap-2 mb-3">
                               {(formData.sections[grade.id] || []).map((sec, i) => (
                                 <Badge key={i} variant="secondary">
@@ -1171,35 +1173,8 @@ function SetupWizardContent() {
                             />
                           </div>
 
-                          {/* Streams */}
-                          <div>
-                            <label className="block text-sm font-medium mb-3">Streams within this class</label>
-                            <div className="flex flex-wrap gap-2 mb-3">
-                              {(formData.streams[grade.id] || []).map((str, i) => (
-                                <Badge key={i} variant="secondary" className="bg-secondary-50 text-secondary-700">
-                                  {str}
-                                  <button onClick={() => {
-                                    const newStreams = { ...formData.streams };
-                                    newStreams[grade.id] = newStreams[grade.id].filter((_, idx) => idx !== i);
-                                    updateForm("streams", newStreams);
-                                  }} className="ml-2 text-red-500">×</button>
-                                </Badge>
-                              ))}
-                            </div>
-                            <input
-                              placeholder="Add stream (e.g. Blue, A, 10A)"
-                              className="w-full border rounded-lg px-4 py-3"
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" && e.currentTarget.value.trim()) {
-                                  const val = e.currentTarget.value.trim();
-                                  const newStreams = { ...formData.streams };
-                                  if (!newStreams[grade.id]) newStreams[grade.id] = [];
-                                  newStreams[grade.id].push(val);
-                                  updateForm("streams", newStreams);
-                                  e.currentTarget.value = "";
-                                }
-                              }}
-                            />
+                          <div className="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">
+                            Streams are configured per grade in Academics. Their capacity applies to student placement; sections have no capacity limit.
                           </div>
                         </div>
                       </div>

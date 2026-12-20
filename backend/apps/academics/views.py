@@ -216,6 +216,15 @@ class CopyCurriculumTemplateAPIView(APIView):
             else:
                 grades_existing += 1
 
+            # Standard educational divisions are available on every grade at setup.
+            # Schools can add their own sections later; streams remain school-defined.
+            for section_name in ("Pre School", "Lower Primary", "Upper Primary", "Junior School", "Senior School"):
+                Section.objects.get_or_create(
+                    grade_level=grade,
+                    name=section_name,
+                    defaults={"is_active": True},
+                )
+
         # 3. Clone Departments (with department_ids filter)
         if department_ids is not None:
             dept_qs = dept_qs.filter(pk__in=department_ids)
@@ -330,7 +339,7 @@ class GradeLevelViewSet(viewsets.ModelViewSet):
             sec, was = Section.objects.get_or_create(
                 grade_level=grade,
                 name=name,
-                defaults={"is_active": True, "capacity": request.data.get("capacity")},
+                defaults={"is_active": True},
             )
             if was:
                 created.append(sec.name)
@@ -901,7 +910,6 @@ class ClassRegisterView(APIView):
             "section": {
                 "id": section.id,
                 "name": section.name,
-                "capacity": section.capacity,
             } if section else None,
             "count": len(rows),
             "students": rows,
