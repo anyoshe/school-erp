@@ -320,10 +320,10 @@ class GradeLevelViewSet(viewsets.ModelViewSet):
             "Pre School", "Lower Primary", "Upper Primary", "Junior School", "Senior School"
         )
         for grade in queryset.iterator():
-            for section_name in standard_sections:
+            if not Section.objects.filter(grade_level=grade, is_active=True).exists():
                 Section.objects.get_or_create(
                     grade_level=grade,
-                    name=section_name,
+                    name=standard_sections[0],
                     defaults={"is_active": True},
                 )
 
@@ -684,13 +684,20 @@ class SectionViewSet(viewsets.ModelViewSet):
         if teacher and teacher.school_id not in set(accessible_school_ids(self.request)):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Class teacher must belong to this school.")
-        serializer.save()
+        current = Section.objects.filter(grade_level=grade, is_active=True).first()
+        if current:
+            from rest_framework.exceptions import ValidationError
+            raise ValidationError({"grade_level": "This grade already has a selected educational section. Change it in Academics before adding another."})
+        serializer.save(is_active=True)
 
     def perform_update(self, serializer):
+        grade = serializer.validated_data.get("grade_level", serializer.instance.grade_level)
         teacher = serializer.validated_data.get("class_teacher")
         if teacher and teacher.school_id not in set(accessible_school_ids(self.request)):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Class teacher must belong to this school.")
+        if serializer.validated_data.get("is_active") is True:
+            Section.objects.filter(grade_level=grade, is_active=True).exclude(pk=serializer.instance.pk).update(is_active=False)
         serializer.save()
 
 

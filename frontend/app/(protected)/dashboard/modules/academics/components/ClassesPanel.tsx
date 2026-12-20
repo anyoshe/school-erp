@@ -218,7 +218,7 @@ export function ClassesPanel({
       ) : (
         <div className="grid md:grid-cols-2 gap-3">
           {grades.slice().sort((a, b) => a.order - b.order).map((g) => {
-            const sections = g.sections || [];
+            const sections = (g.sections || []).filter((section) => section.is_active);
             const streams = g.streams || [];
             const total = g.student_count ?? 0;
             return (
@@ -240,8 +240,8 @@ export function ClassesPanel({
 
                   <div className="flex flex-wrap gap-1.5">
                     {sections.length === 0 ? (
-                      <span className="text-xs text-amber-800 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full">
-                        No sections yet
+                        <span className="text-xs text-amber-800 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full">
+                        Select one educational section
                       </span>
                     ) : (
                       sections.map((s) => (
@@ -289,37 +289,11 @@ export function ClassesPanel({
                     <Button size="sm" variant="outline" onClick={() => openRegister(g, null, null)}>
                       Class register
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => setSectionFor(g)}>
-                      <Plus className="h-3.5 w-3.5 mr-1" /> Section
-                    </Button>
+                    {sections.length === 0 ? <Button size="sm" variant="outline" onClick={() => setSectionFor(g)}><Plus className="h-3.5 w-3.5 mr-1" /> Set section</Button> : null}
                     <Button size="sm" variant="outline" onClick={() => setStreamFor(g)}>
                       <Plus className="h-3.5 w-3.5 mr-1" /> Stream
                     </Button>
-                    {sections.map((s) => (
-                      <Button
-                        key={`to-sec-${g.id}-${s.id}`}
-                        size="sm"
-                        variant="ghost"
-                        className="text-primary"
-                        disabled={sectionAssignMut.isPending}
-                        title={`Assign unsectioned learners to ${s.name}`}
-                        onClick={() => {
-                          if (
-                            !confirm(
-                              `Assign all ${g.name} learners who have no section yet to "${s.name}"?`
-                            )
-                          )
-                            return;
-                          sectionAssignMut.mutate({
-                            grade_level_id: g.id,
-                            section_id: s.id,
-                            only_unassigned: true,
-                          });
-                        }}
-                      >
-                        → {s.name}
-                      </Button>
-                    ))}
+                    <Button size="sm" variant="ghost" className="text-primary" onClick={() => setSectionFor(g)}>{sections.length ? "Change section" : "Choose section"}</Button>
                   </div>
                   <div className="flex flex-wrap gap-1.5 items-center text-xs">
                     <span className="font-medium text-muted-foreground">Streams:</span>
@@ -365,13 +339,16 @@ export function ClassesPanel({
           <DialogHeader><DialogTitle>Educational section for {sectionFor?.name}</DialogTitle><p className="text-sm text-muted-foreground">Sections represent educational stages and have no capacity limit. Use streams for class groups and capacity.</p></DialogHeader>
           <div className="space-y-3 py-2">
             <div>
-              <Label>Section name</Label>
-              <Input value={secName} onChange={(e) => setSecName(e.target.value)} placeholder="Preschool, Lower Primary, Upper Primary…" />
+              <Label>Choose the educational section for this grade</Label>
+              <select className="w-full h-10 rounded-md border border-input bg-background px-3" value={secName} onChange={(e) => setSecName(e.target.value)}>
+                {["Pre School", "Lower Primary", "Upper Primary", "Junior School", "Senior School"].map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+              <p className="text-xs text-muted-foreground mt-2">One section applies to the whole grade. Choosing another section replaces the current default.</p>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setSectionFor(null)}>Cancel</Button>
-            <Button className="bg-primary" disabled={secMut.isPending || !secName.trim()} onClick={() => secMut.mutate()}>Add section</Button>
+            <Button className="bg-primary" disabled={secMut.isPending || !secName.trim()} onClick={() => secMut.mutate()}>Set section</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
