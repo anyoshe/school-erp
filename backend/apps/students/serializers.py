@@ -554,6 +554,13 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"section": "Select an active section for the selected class and school."}
                 )
+            stream = attrs.get("stream")
+            if stream is not None and grade is not None and (
+                stream.grade_level_id != grade.id or not stream.is_active
+            ):
+                raise serializers.ValidationError(
+                    {"stream": "Select an active stream for the selected class."}
+                )
 
         return attrs
 

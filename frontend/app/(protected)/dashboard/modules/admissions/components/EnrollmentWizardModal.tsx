@@ -45,7 +45,9 @@ interface ClassLogisticsStepProps {
   schoolHierarchy: "secondary" | "primary" | "simple";
   gradeLabel?: string;
   sections: Array<{ id: string | number; name: string }>;
+  streams: Array<{ id: string | number; name: string }>;
   sectionsLoading: boolean;
+  streamsLoading: boolean;
   sectionsError: string;
 }
 
@@ -59,7 +61,9 @@ const ClassLogisticsStep = ({
   schoolHierarchy,
   gradeLabel,
   sections,
+  streams,
   sectionsLoading,
+  streamsLoading,
   sectionsError,
 }: ClassLogisticsStepProps) => (
   <div className="space-y-6">
@@ -79,25 +83,30 @@ const ClassLogisticsStep = ({
         />
       </div>
 
-      {/* Stream - configured within the selected class */}
+      {/* Section and stream are separate class placement values. */}
       <div>
-        <Label>Stream *</Label>
+        <Label>Section *</Label>
         <Select
           value={formData.section ?? ""}
           onValueChange={(value) => updateForm("section", value)}
           disabled={!formData.current_class || sectionsLoading || !!sectionsError}
         >
-          <SelectTrigger><SelectValue placeholder={sectionsLoading ? "Loading streams…" : "Select stream"} /></SelectTrigger>
+          <SelectTrigger><SelectValue placeholder={sectionsLoading ? "Loading sections…" : "Select section"} /></SelectTrigger>
           <SelectContent>
             {sections.map((section) => (
               <SelectItem key={String(section.id)} value={String(section.id)}>{section.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {sectionsError ? <p role="alert" className="text-xs text-destructive mt-1">{sectionsError}</p> : !sectionsLoading && formData.current_class && sections.length === 0 ? <p className="text-xs text-muted-foreground mt-1">No streams are configured for this class. Add one in Academics before enrolling.</p> : null}
-        <p className="text-xs text-muted-foreground mt-1">
-          Choose the stream configured for this class.
-        </p>
+        {sectionsError ? <p role="alert" className="text-xs text-destructive mt-1">{sectionsError}</p> : !sectionsLoading && formData.current_class && sections.length === 0 ? <p className="text-xs text-muted-foreground mt-1">No sections are configured for this class. Add one in Academics before enrolling.</p> : null}
+      </div>
+      <div>
+        <Label>Stream</Label>
+        <Select value={formData.stream ?? ""} onValueChange={(value) => updateForm("stream", value)} disabled={!formData.current_class || streamsLoading}>
+          <SelectTrigger><SelectValue placeholder={streamsLoading ? "Loading streams…" : "Select stream (optional)"} /></SelectTrigger>
+          <SelectContent>{streams.map((stream) => <SelectItem key={String(stream.id)} value={String(stream.id)}>{stream.name}</SelectItem>)}</SelectContent>
+        </Select>
+        {!streamsLoading && formData.current_class && streams.length === 0 ? <p className="text-xs text-muted-foreground mt-1">No streams are configured for this class.</p> : null}
       </div>
 
       {/* ────── SECONDARY SCHOOL FIELDS ────── */}
@@ -321,7 +330,9 @@ export default function EnrollmentWizardModal({
 }: Props) {
   const [loading, setLoading] = useState(false);
   const [sections, setSections] = useState<Array<{ id: string | number; name: string }>>([]);
+  const [streams, setStreams] = useState<Array<{ id: string | number; name: string }>>([]);
   const [sectionsLoading, setSectionsLoading] = useState(false);
+  const [streamsLoading, setStreamsLoading] = useState(false);
   const [sectionsError, setSectionsError] = useState("");
   const [currentStep, setCurrentStep] = useState(1);
   const totalSteps = 6;
@@ -503,15 +514,18 @@ export default function EnrollmentWizardModal({
     let cancelled = false;
     if (!open || !gradeId) {
       setSections([]);
+      setStreams([]);
       setSectionsError("");
       setSectionsLoading(false);
       return;
     }
     setSectionsLoading(true);
+    setStreamsLoading(true);
     setSectionsError("");
+    const headers = currentSchool?.id ? { "X-School-ID": String(currentSchool.id) } : undefined;
     api.get("/academics/sections/", {
       params: { grade_level: gradeId },
-      headers: currentSchool?.id ? { "X-School-ID": String(currentSchool.id) } : undefined,
+      headers,
     }).then(({ data }) => {
       if (cancelled) return;
       const list = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : Array.isArray(data?.data) ? data.data : [];
@@ -523,6 +537,15 @@ export default function EnrollmentWizardModal({
       }
     }).finally(() => {
       if (!cancelled) setSectionsLoading(false);
+    });
+    api.get("/academics/streams/", { params: { grade_level: gradeId }, headers }).then(({ data }) => {
+      if (cancelled) return;
+      const list = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : Array.isArray(data?.data) ? data.data : [];
+      setStreams(list.filter((stream: any) => stream.is_active !== false));
+    }).catch(() => {
+      if (!cancelled) setStreams([]);
+    }).finally(() => {
+      if (!cancelled) setStreamsLoading(false);
     });
     return () => { cancelled = true; };
   }, [open, formData.current_class, currentSchool?.id]);
@@ -1064,6 +1087,7 @@ export default function EnrollmentWizardModal({
         if (!formData.date_of_birth) missing.push("Date of birth");
         if (!formData.gender) missing.push("Gender");
         if (!String(formData.nationality || "").trim()) missing.push("Nationality");
+        if (!String(formData.birth_certificate_number || "").trim()) missing.push("Birth certificate number");
         toast.error(
           missing.length
             ? `Required: ${missing.join(", ")}. Photo and birth certificate upload are optional.`
@@ -1072,9 +1096,9 @@ export default function EnrollmentWizardModal({
       } else if (currentStep === 3) {
         const missing: string[] = [];
         if (!formData.current_class) missing.push("Class / grade");
-        if (!String(formData.section || "").trim()) missing.push("Stream");
-        if (sectionsLoading) missing.push("Stream options are still loading");
-        if (sectionsError) missing.push("Stream options could not be loaded");
+        if (!String(formData.section || "").trim()) missing.push("Section");
+        if (sectionsLoading) missing.push("Section options are still loading");
+        if (sectionsError) missing.push("Section options could not be loaded");
         if (formData.boarding_status === "BOARDING") {
           if (!String(formData.house || "").trim()) missing.push("House");
           if (!String(formData.dorm_room || "").trim()) missing.push("Dorm / room");
@@ -1140,7 +1164,6 @@ export default function EnrollmentWizardModal({
       // Never send a stale fee_structure_id — backend matches by year + term + grade
       payload.delete("fee_structure_id");
       payload.delete("fee_structure");
-      payload.delete("stream");
 
       if (formData.payment_plan) {
         payload.set("payment_plan", String(formData.payment_plan));   // This is important
@@ -1221,7 +1244,7 @@ export default function EnrollmentWizardModal({
                 { label: "Date of Birth *", key: "date_of_birth", type: "date" },
                 { label: "Nationality *", key: "nationality" },
                 { label: "Learner ID / UPI", key: "learner_id" },
-                { label: "Birth Certificate Number", key: "birth_certificate_number" },
+                { label: "Birth Certificate Number *", key: "birth_certificate_number" },
                 { label: "Passport Number (non-Citizen)", key: "passport_number" },
               ].map(({ label, key, type = "text" }) => (
                 <div key={key}>
@@ -1445,7 +1468,9 @@ export default function EnrollmentWizardModal({
             updateForm={updateForm}
             schoolHierarchy={schoolHierarchy}   // ← Add this
             sections={sections}
+            streams={streams}
             sectionsLoading={sectionsLoading}
+            streamsLoading={streamsLoading}
             sectionsError={sectionsError}
           />
         );

@@ -48,6 +48,7 @@ const studentSchema = z.object({
   region: z.string().optional(),
   district: z.string().optional(),
   section: z.string().optional(),
+  stream: z.string().optional(),
   learner_id: z.string().optional(),
   birth_certificate_number: z.string().trim().min(1, "Birth certificate number is required"),
   passport_number: z.string().optional(),
@@ -158,6 +159,10 @@ function mapStudentToForm(s: any): StudentFormValues {
         : s?.section
           ? String(s.section)
           : "",
+    stream:
+      typeof s?.stream === "object" && s?.stream
+        ? String(s.stream.id || "")
+        : s?.stream ? String(s.stream) : "",
     learner_id: s?.learner_id || "",
     birth_certificate_number: s?.birth_certificate_number || "",
     passport_number: s?.passport_number || "",
@@ -207,11 +212,13 @@ export default function StudentFormDialog({
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [grades, setGrades] = useState<any[]>([]);
   const [sections, setSections] = useState<any[]>([]);
+  const [streams, setStreams] = useState<any[]>([]);
   const [structures, setStructures] = useState<any[]>([]);
   const [optionsLoading, setOptionsLoading] = useState(false);
   const [optionsError, setOptionsError] = useState("");
   const [sectionsLoading, setSectionsLoading] = useState(false);
   const [sectionsError, setSectionsError] = useState("");
+  const [streamsLoading, setStreamsLoading] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const form = useForm<StudentFormValues>({
@@ -286,11 +293,13 @@ export default function StudentFormDialog({
     if (!isEdit) form.setValue("section", "");
     if (!open || !selectedClass) {
       setSections([]);
+      setStreams([]);
       setSectionsError("");
       return;
     }
     let cancelled = false;
     setSectionsLoading(true);
+    setStreamsLoading(true);
     setSectionsError("");
     api
       .get("/academics/sections/", { params: { grade_level: selectedClass } })
@@ -306,6 +315,12 @@ export default function StudentFormDialog({
       .finally(() => {
         if (!cancelled) setSectionsLoading(false);
       });
+    api.get("/academics/streams/", { params: { grade_level: selectedClass } })
+      .then(({ data }) => {
+        if (!cancelled) setStreams(asList(data).filter((stream) => stream.is_active !== false));
+      })
+      .catch(() => { if (!cancelled) setStreams([]); })
+      .finally(() => { if (!cancelled) setStreamsLoading(false); });
     return () => {
       cancelled = true;
     };
@@ -368,7 +383,7 @@ export default function StudentFormDialog({
         const requiredFields: [keyof StudentFormValues, string][] = [
           ["nationality", "Nationality"],
           ["current_class", "Class / grade"],
-          ["section", "Stream"],
+          ["section", "Section"],
           ["vaccination_status", "Vaccination status"],
           ["primary_guardian_name", "Guardian name"],
           ["primary_guardian_phone", "Guardian phone"],
@@ -405,6 +420,7 @@ export default function StudentFormDialog({
         "region",
         "district",
         "section",
+        "stream",
         "learner_id",
         "birth_certificate_number",
         "passport_number",
@@ -653,7 +669,7 @@ export default function StudentFormDialog({
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>
-                          {isEdit ? "Stream" : <RequiredLabel>Stream</RequiredLabel>}
+                          {isEdit ? "Section" : <RequiredLabel>Section</RequiredLabel>}
                         </FormLabel>
                         <Select
                           onValueChange={field.onChange}
@@ -663,7 +679,7 @@ export default function StudentFormDialog({
                           <FormControl>
                             <SelectTrigger>
                               <SelectValue
-                                placeholder={sectionsLoading ? "Loading streams…" : "Select stream"}
+                                placeholder={sectionsLoading ? "Loading sections…" : "Select section"}
                               />
                             </SelectTrigger>
                           </FormControl>
@@ -680,9 +696,22 @@ export default function StudentFormDialog({
                           <p role="alert" className="text-sm text-destructive">{sectionsError}</p>
                         ) : !sectionsLoading && selectedClass && sections.length === 0 ? (
                           <p className="text-xs text-muted-foreground">
-                            No streams are configured for this class. Add one in Academics before registering.
+                            No sections are configured for this class. Add one in Academics before registering.
                           </p>
                         ) : null}
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="stream"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Stream</FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value || ""} disabled={!selectedClass || streamsLoading}>
+                          <FormControl><SelectTrigger><SelectValue placeholder={streamsLoading ? "Loading streams…" : "Select stream (optional)"} /></SelectTrigger></FormControl>
+                          <SelectContent>{streams.map((stream) => <SelectItem key={String(stream.id)} value={String(stream.id)}>{stream.name}</SelectItem>)}</SelectContent>
+                        </Select>
                       </FormItem>
                     )}
                   />

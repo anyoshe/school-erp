@@ -299,6 +299,10 @@ class Application(models.Model):
             wd.get("stream") or self.stream,
             grade_level=grade,
         ) if grade else None
+        if wd.get("section") and section_obj is None:
+            raise ValidationError({"section": "Select a section configured for the selected class."})
+        if wd.get("stream") and stream_obj is None:
+            raise ValidationError({"stream": "Select a stream configured for the selected class."})
 
         # Create Student - Build on existing data
         def _w(key, fallback=""):
