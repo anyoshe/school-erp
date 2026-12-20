@@ -1070,6 +1070,15 @@ class FeeStructureViewSet(viewsets.ModelViewSet):
 
         qs = qs.annotate(items_total=Sum("structure_items__amount"))
 
+        if self.request.query_params.get("include_mandatory_total") == "1":
+            qs = qs.prefetch_related(
+                Prefetch(
+                    "structure_items",
+                    queryset=FeeStructureItem.objects.select_related("item"),
+                ),
+                "available_optional_items",
+            )
+
         need_items = (
             self.action != "list"
             or self.request.query_params.get("include_items") == "1"

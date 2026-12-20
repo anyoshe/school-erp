@@ -416,6 +416,36 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
         validated_data.pop("student_medical_record", None)
         return validated_data
 
+    def _raw_intake_data(self):
+        raw = self.initial_data or {}
+        if hasattr(raw, "lists"):
+            return {
+                key: values[-1]
+                for key, values in raw.lists()
+                if values
+            }
+        return dict(raw)
+
+    def _opening_amount(self, raw):
+        from decimal import Decimal, InvalidOperation
+
+        value = raw.get("amount_paid") or raw.get("opening_amount_paid") or "0"
+        try:
+            amount = Decimal(str(value).replace(",", "").strip() or "0")
+        except (InvalidOperation, TypeError, ValueError):
+            raise serializers.ValidationError(
+                {"amount_paid": "Enter a valid payment amount."}
+            )
+        if not amount.is_finite() or amount < 0 or amount > Decimal("9999999999.99"):
+            raise serializers.ValidationError(
+                {"amount_paid": "Enter a non-negative amount within the supported limit."}
+            )
+        if amount.as_tuple().exponent < -2:
+            raise serializers.ValidationError(
+                {"amount_paid": "Enter no more than two decimal places."}
+            )
+        return amount
+
     def validate(self, attrs):
         """Continuing intake must capture the same essentials as enrollment."""
         request = self.context.get("request")
@@ -447,30 +477,62 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
                 missing["gender"] = "Gender is required."
             if not attrs.get("date_of_birth"):
                 missing["date_of_birth"] = "Date of birth is required."
+            if not str(attrs.get("nationality") or "").strip():
+                missing["nationality"] = "Nationality is required."
             if not attrs.get("boarding_status"):
                 missing["boarding_status"] = "Boarding status is required."
             if not attrs.get("current_class"):
                 missing["current_class"] = "Class / grade is required."
+            if not attrs.get("section"):
+                missing["section"] = "Section is required."
+            if not str(attrs.get("vaccination_status") or "").strip():
+                missing["vaccination_status"] = "Vaccination status is required."
+            if attrs.get("boarding_status") == "BOARDING":
+                if not str(attrs.get("house") or "").strip():
+                    missing["house"] = "House is required for boarding students."
+                if not str(attrs.get("dorm_room") or "").strip():
+                    missing["dorm_room"] = "Dorm room is required for boarding students."
 
-            raw = getattr(self, "initial_data", {}) or {}
-            if not isinstance(raw, dict):
-                try:
-                    raw = dict(raw)
-                except Exception:
-                    raw = {}
-            g_name = (raw.get("primary_guardian_name") or attrs.get("primary_guardian_name") or "").strip()
-            g_phone = (raw.get("primary_guardian_phone") or attrs.get("primary_guardian_phone") or "").strip()
+            raw = self._raw_intake_data()
+            g_name = str(raw.get("primary_guardian_name") or attrs.get("primary_guardian_name") or "").strip()
+            g_phone = str(raw.get("primary_guardian_phone") or attrs.get("primary_guardian_phone") or "").strip()
+            g_id = str(raw.get("primary_guardian_id_number") or attrs.get("primary_guardian_id_number") or "").strip()
             if not g_name:
                 missing["primary_guardian_name"] = "Primary guardian name is required."
             if not g_phone:
                 missing["primary_guardian_phone"] = "Primary guardian phone is required."
+            if not g_id:
+                missing["primary_guardian_id_number"] = "Primary guardian ID / passport is required."
 
-            fs = raw.get("fee_structure_id") or raw.get("fee_structure") or attrs.get("fee_structure_id")
-            if not fs and not attrs.get("fee_structure"):
+            fee_structure = attrs.get("fee_structure")
+            fee_structure_id = (
+                attrs.get("fee_structure_id")
+                or raw.get("fee_structure_id")
+                or raw.get("fee_structure")
+                or getattr(fee_structure, "pk", None)
+            )
+            if fee_structure_id:
+                from apps.finance.models import FeeStructure
+
+                fee_structure = FeeStructure.objects.filter(
+                    pk=fee_structure_id,
+                    school=school,
+                    is_active=True,
+                ).first()
+                if (
+                    fee_structure is None
+                    or not attrs.get("current_class")
+                    or fee_structure.grade_level_id != attrs["current_class"].id
+                ):
+                    fee_structure = None
+            if fee_structure is None:
                 missing["fee_structure_id"] = (
-                    "Fee structure is required for continuing students so Finance "
-                    "can place them on clearance or active."
+                    "Select an active fee structure for this school and class."
                 )
+            else:
+                attrs["fee_structure"] = fee_structure
+
+            self._opening_amount(raw)
 
             if missing:
                 raise serializers.ValidationError(missing)
@@ -483,6 +545,15 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
                     raise serializers.ValidationError(
                         {"current_class": "Selected grade does not belong to this school."}
                     )
+            section = attrs.get("section")
+            if section is not None and grade is not None and (
+                section.grade_level_id != grade.id
+                or section.grade_level.school_id != school.id
+                or not section.is_active
+            ):
+                raise serializers.ValidationError(
+                    {"section": "Select an active section for the selected class and school."}
+                )
 
         return attrs
 
@@ -501,25 +572,16 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
         validated_data["school"] = school
         validated_data["created_by"] = request.user
 
-        # Extra intake fields (not always model fields on write)
-        raw = getattr(self, "initial_data", {}) or {}
-        if not isinstance(raw, dict):
-            try:
-                raw = dict(raw)
-            except Exception:
-                raw = {}
+        raw = self._raw_intake_data()
+        amount_paid = self._opening_amount(raw)
 
-        amount_paid_raw = raw.get("amount_paid") or raw.get("opening_amount_paid") or "0"
-        try:
-            amount_paid = Decimal(str(amount_paid_raw).replace(",", "").strip() or "0")
-        except Exception:
-            amount_paid = Decimal("0")
-        if amount_paid < 0:
-            amount_paid = Decimal("0")
-
-        fee_structure_id = raw.get("fee_structure_id") or raw.get("fee_structure") or None
-        academic_year = (raw.get("academic_year") or raw.get("enrollment_academic_year") or "").strip() or None
-        term = (raw.get("term") or raw.get("enrollment_term") or "").strip() or None
+        fee_structure = validated_data.get("fee_structure")
+        if fee_structure is None:
+            raise serializers.ValidationError(
+                {"fee_structure_id": "Select a valid fee structure before registering."}
+            )
+        academic_year = fee_structure.academic_year
+        term = fee_structure.period_name
 
         # Status will be finalized after billing
         if "status" not in validated_data or not validated_data.get("status"):
@@ -529,14 +591,12 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
             from apps.school.models import generate_unique_admission_number
             validated_data["admission_number"] = generate_unique_admission_number(school)
 
-        # Strip non-model extras if present
-        # Keep copies for billing / guardian before stripping write-only extras
-        intake_academic_year = validated_data.pop("academic_year", None)
-        intake_term = validated_data.pop("term", None)
+        # Strip non-model extras while retaining the validated fee structure.
         for k in (
             "amount_paid",
             "opening_amount_paid",
             "fee_structure_id",
+            "term",
             "enrollment_academic_year",
             "enrollment_term",
             "primary_guardian_name",
@@ -549,19 +609,7 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
         # Never assign string year onto AcademicYear FK
         validated_data.pop("academic_year", None)
 
-        # Attach fee structure before save when provided
-        if fee_structure_id:
-            try:
-                from apps.finance.models import FeeStructure
-                fs = FeeStructure.objects.filter(pk=fee_structure_id, school=school).first()
-                if fs:
-                    validated_data["fee_structure"] = fs
-                    if not academic_year:
-                        academic_year = getattr(fs, "academic_year", None) or academic_year
-                    if not term:
-                        term = getattr(fs, "period_name", None) or term
-            except Exception:
-                pass
+        validated_data["fee_structure"] = fee_structure
 
         with transaction.atomic():
             with upload_owner(school):
@@ -590,16 +638,34 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
                 if isinstance(row, dict) and row.get("id")
             ]
             invoices = list(
-                Invoice.objects.filter(student=student, school=school).order_by("-generated_at")
+                Invoice.objects.filter(
+                    id__in=inv_ids,
+                    student=student,
+                    school=school,
+                ).order_by("-generated_at")
             )
-            if inv_ids:
-                ordered = list(Invoice.objects.filter(id__in=inv_ids))
-                if ordered:
-                    invoices = ordered
 
-            if billing.get("error") and amount_paid > 0:
+            if billing.get("error"):
                 raise serializers.ValidationError(
                     {"fee_structure_id": billing["error"]}
+                )
+            if not invoices:
+                raise serializers.ValidationError(
+                    {
+                        "fee_structure_id": (
+                            "Billing did not create an invoice for the selected fee structure. "
+                            "No student was saved; please check the fee structure and try again."
+                        )
+                    }
+                )
+
+            outstanding = sum(
+                (Decimal(str(getattr(inv, "balance", 0) or 0)) for inv in invoices),
+                Decimal("0"),
+            )
+            if amount_paid > outstanding:
+                raise serializers.ValidationError(
+                    {"amount_paid": "Amount already paid cannot exceed the fee balance."}
                 )
 
             if invoices and amount_paid > 0:

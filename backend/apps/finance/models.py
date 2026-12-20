@@ -123,9 +123,17 @@ class FeeStructure(models.Model):
     @property
     def mandatory_total(self):
         """Mandatory lines only — optional items excluded until selected at clearance."""
-        optional_ids = set(self.available_optional_items.values_list("id", flat=True))
+        prefetched = getattr(self, "_prefetched_objects_cache", {})
+        optional_items = prefetched.get("available_optional_items")
+        if optional_items is None:
+            optional_ids = set(self.available_optional_items.values_list("id", flat=True))
+        else:
+            optional_ids = {item.id for item in optional_items}
         total = Decimal("0")
-        for si in self.structure_items.select_related("item").all():
+        structure_items = prefetched.get("structure_items")
+        if structure_items is None:
+            structure_items = self.structure_items.select_related("item").all()
+        for si in structure_items:
             item = si.item
             if item is None:
                 continue

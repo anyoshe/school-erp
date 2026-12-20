@@ -203,6 +203,13 @@ class FeeStructureListSerializer(serializers.ModelSerializer):
     """
     grade_level = serializers.SerializerMethodField()
     total_amount = serializers.SerializerMethodField()
+    mandatory_total = serializers.SerializerMethodField()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        request = self.context.get("request")
+        if not request or request.query_params.get("include_mandatory_total") != "1":
+            self.fields.pop("mandatory_total")
 
     class Meta:
         model = FeeStructure
@@ -215,6 +222,7 @@ class FeeStructureListSerializer(serializers.ModelSerializer):
             "period_name",
             "is_active",
             "total_amount",
+            "mandatory_total",
             "updated_at",
         ]
 
@@ -230,6 +238,9 @@ class FeeStructureListSerializer(serializers.ModelSerializer):
         if annotated is not None:
             return annotated
         return obj.total_amount
+
+    def get_mandatory_total(self, obj):
+        return obj.mandatory_total
 
 
 class FeeStructureSerializer(serializers.ModelSerializer):

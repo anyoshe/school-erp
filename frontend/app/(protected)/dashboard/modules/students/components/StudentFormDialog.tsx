@@ -47,6 +47,7 @@ const studentSchema = z.object({
   address: z.string().optional(),
   region: z.string().optional(),
   district: z.string().optional(),
+  section: z.string().optional(),
   learner_id: z.string().optional(),
   birth_certificate_number: z.string().optional(),
   passport_number: z.string().optional(),
@@ -54,6 +55,7 @@ const studentSchema = z.object({
   boarding_status: z.string().min(1, "Boarding status is required"),
   house: z.string().optional(),
   dorm_room: z.string().optional(),
+  vaccination_status: z.string().optional(),
   blood_group: z.string().optional(),
   allergies: z.string().optional(),
   chronic_conditions: z.string().optional(),
@@ -75,6 +77,49 @@ const studentSchema = z.object({
 });
 
 type StudentFormValues = z.infer<typeof studentSchema>;
+
+function RequiredLabel({ children }: { children: string }) {
+  return (
+    <>
+      {children}
+      <span className="ml-1 text-destructive" aria-hidden="true">*</span>
+    </>
+  );
+}
+
+function academicYearLabel(value: unknown): string {
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (value && typeof value === "object") {
+    const year = value as Record<string, unknown>;
+    const label = year.name ?? year.label ?? year.year;
+    return typeof label === "string" || typeof label === "number" ? String(label) : "";
+  }
+  return "";
+}
+
+function gradeLevelId(structure: any): string {
+  const grade = structure?.grade_level;
+  return String(
+    (grade && typeof grade === "object" ? grade.id : grade) ??
+      structure?.grade_level_id ??
+      ""
+  );
+}
+
+function apiErrorText(value: unknown): string {
+  if (Array.isArray(value)) return value.map(apiErrorText).filter(Boolean).join(", ");
+  if (value && typeof value === "object") {
+    return Object.values(value).map(apiErrorText).filter(Boolean).join(", ");
+  }
+  return String(value ?? "");
+}
+
+function apiErrorMessage(error: unknown, fallback: string): string {
+  const detail = (
+    error as { response?: { data?: { detail?: unknown } } } | null
+  )?.response?.data?.detail;
+  return typeof detail === "string" ? detail : fallback;
+}
 
 function asList(data: any): any[] {
   if (Array.isArray(data)) return data;
@@ -107,6 +152,12 @@ function mapStudentToForm(s: any): StudentFormValues {
     address: s?.address || "",
     region: s?.region || s?.county || "",
     district: s?.district || s?.sub_county || "",
+    section:
+      typeof s?.section === "object" && s?.section
+        ? String(s.section.id || "")
+        : s?.section
+          ? String(s.section)
+          : "",
     learner_id: s?.learner_id || "",
     birth_certificate_number: s?.birth_certificate_number || "",
     passport_number: s?.passport_number || "",
@@ -114,6 +165,7 @@ function mapStudentToForm(s: any): StudentFormValues {
     boarding_status: s?.boarding_status || "DAY",
     house: s?.house || "",
     dorm_room: s?.dorm_room || "",
+    vaccination_status: s?.vaccination_status || "UNKNOWN",
     blood_group: s?.blood_group || "",
     allergies: s?.allergies || "",
     chronic_conditions: s?.chronic_conditions || "",
@@ -154,7 +206,12 @@ export default function StudentFormDialog({
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [grades, setGrades] = useState<any[]>([]);
+  const [sections, setSections] = useState<any[]>([]);
   const [structures, setStructures] = useState<any[]>([]);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState("");
+  const [sectionsLoading, setSectionsLoading] = useState(false);
+  const [sectionsError, setSectionsError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const form = useForm<StudentFormValues>({
@@ -167,14 +224,26 @@ export default function StudentFormDialog({
   const amountPaidStr = form.watch("amount_paid");
 
   const selectedStructure = useMemo(
-    () => structures.find((s) => String(s.id) === String(feeStructureId)),
-    [structures, feeStructureId]
+    () =>
+      structures.find(
+        (s) =>
+          String(s.id) === String(feeStructureId) &&
+          gradeLevelId(s) === String(selectedClass || "")
+      ),
+    [structures, feeStructureId, selectedClass]
+  );
+  const matchingStructures = useMemo(
+    () =>
+      structures.filter(
+        (s) => s.is_active !== false && gradeLevelId(s) === String(selectedClass || "")
+      ),
+    [structures, selectedClass]
   );
 
   const structureTotal = useMemo(() => {
     if (!selectedStructure) return 0;
-    if (selectedStructure.total_amount != null) return Number(selectedStructure.total_amount) || 0;
     if (selectedStructure.mandatory_total != null) return Number(selectedStructure.mandatory_total) || 0;
+    if (selectedStructure.total_amount != null) return Number(selectedStructure.total_amount) || 0;
     const items = selectedStructure.items || selectedStructure.lines || [];
     return items.reduce((sum: number, it: any) => sum + (Number(it.amount) || 0), 0);
   }, [selectedStructure]);
@@ -185,17 +254,27 @@ export default function StudentFormDialog({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
+    setOptionsLoading(true);
+    setOptionsError("");
     (async () => {
       try {
         const [gRes, sRes] = await Promise.all([
           api.get("/academics/grade-levels/"),
-          api.get("/finance/structures/", { params: { is_active: true } }).catch(() => ({ data: [] })),
+          api.get("/finance/structures/", {
+            params: { is_active: true, include_mandatory_total: "1" },
+          }),
         ]);
         if (cancelled) return;
         setGrades(asList(gRes.data));
         setStructures(asList(sRes.data));
-      } catch {
-        /* ignore */
+      } catch (error) {
+        if (!cancelled) {
+          setOptionsError(
+            apiErrorMessage(error, "Could not load grades and fee structures. Try again.")
+          );
+        }
+      } finally {
+        if (!cancelled) setOptionsLoading(false);
       }
     })();
     return () => {
@@ -203,18 +282,48 @@ export default function StudentFormDialog({
     };
   }, [open]);
 
-  // Auto-pick fee structure for selected grade when creating
   useEffect(() => {
-    if (isEdit || !selectedClass || !structures.length) return;
-    const grade = grades.find((g) => String(g.id) === String(selectedClass));
-    const gname = (grade?.name || "").toLowerCase();
-    const match =
-      structures.find((s) => String(s.grade_level || s.grade_level_id) === String(selectedClass)) ||
-      structures.find((s) => (s.grade_name || s.name || "").toLowerCase().includes(gname));
-    if (match && !form.getValues("fee_structure_id")) {
-      form.setValue("fee_structure_id", String(match.id));
+    if (!isEdit) form.setValue("section", "");
+    if (!open || !selectedClass) {
+      setSections([]);
+      setSectionsError("");
+      return;
     }
-  }, [selectedClass, structures, grades, isEdit, form]);
+    let cancelled = false;
+    setSectionsLoading(true);
+    setSectionsError("");
+    api
+      .get("/academics/sections/", { params: { grade_level: selectedClass } })
+      .then(({ data }) => {
+        if (!cancelled) setSections(asList(data).filter((section) => section.is_active !== false));
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setSections([]);
+          setSectionsError(apiErrorMessage(error, "Could not load sections for this class."));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setSectionsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, selectedClass, isEdit, form]);
+
+  // Auto-select only when the class has exactly one active fee structure.
+  useEffect(() => {
+    if (isEdit || !selectedClass || optionsLoading) return;
+    const currentId = form.getValues("fee_structure_id");
+    const currentMatchesClass = matchingStructures.some(
+      (structure) => String(structure.id) === String(currentId)
+    );
+    if (currentMatchesClass) return;
+    form.setValue("fee_structure_id", "");
+    if (matchingStructures.length === 1) {
+      form.setValue("fee_structure_id", String(matchingStructures[0].id));
+    }
+  }, [selectedClass, matchingStructures, isEdit, form, optionsLoading]);
 
   useEffect(() => {
     if (!open) return;
@@ -256,20 +365,28 @@ export default function StudentFormDialog({
     setSaving(true);
     try {
       if (!isEdit) {
-        if (!values.current_class?.trim()) {
-          form.setError("current_class", { message: "Class / grade is required" });
-          toast.error("Class / grade is required");
-          setSaving(false);
-          return;
+        const requiredFields: [keyof StudentFormValues, string][] = [
+          ["nationality", "Nationality"],
+          ["current_class", "Class / grade"],
+          ["section", "Section"],
+          ["vaccination_status", "Vaccination status"],
+          ["primary_guardian_name", "Guardian name"],
+          ["primary_guardian_phone", "Guardian phone"],
+          ["primary_guardian_id_number", "Guardian ID / passport"],
+          ["fee_structure_id", "Fee structure"],
+        ];
+        if (values.boarding_status === "BOARDING") {
+          requiredFields.push(["house", "House"], ["dorm_room", "Dorm room"]);
         }
-        if (!values.fee_structure_id?.trim()) {
-          form.setError("fee_structure_id", { message: "Fee structure is required" });
-          toast.error("Select a fee structure for this term so the learner can go to clearance or active");
-          setSaving(false);
-          return;
+        const missing = requiredFields.filter(([field]) => {
+          const value = values[field];
+          return typeof value !== "string" || !value.trim();
+        });
+        for (const [field, label] of missing) {
+          form.setError(field, { message: `${label} is required` });
         }
-        if (!values.primary_guardian_name?.trim() || !values.primary_guardian_phone?.trim()) {
-          toast.error("Primary guardian name and phone are required");
+        if (missing.length) {
+          toast.error(`Complete required fields: ${missing.map(([, label]) => label).join(", ")}`);
           setSaving(false);
           return;
         }
@@ -287,12 +404,14 @@ export default function StudentFormDialog({
         "address",
         "region",
         "district",
+        "section",
         "learner_id",
         "birth_certificate_number",
         "passport_number",
         "boarding_status",
         "house",
         "dorm_room",
+        "vaccination_status",
         "blood_group",
         "allergies",
         "chronic_conditions",
@@ -323,8 +442,6 @@ export default function StudentFormDialog({
       if (!isEdit) {
         if (values.fee_structure_id) payload.fee_structure_id = values.fee_structure_id;
         payload.amount_paid = String(values.amount_paid || "0").replace(/,/g, "") || "0";
-        if (selectedStructure?.academic_year) payload.academic_year = selectedStructure.academic_year;
-        if (selectedStructure?.period_name) payload.term = selectedStructure.period_name;
       }
 
       if (photoFile) {
@@ -371,13 +488,20 @@ export default function StudentFormDialog({
       onSuccess();
     } catch (err: any) {
       const d = err?.response?.data;
+      const fieldErrors =
+        d && typeof d === "object" && !Array.isArray(d)
+          ? Object.entries(d).map(([field, value]) => {
+              const message = apiErrorText(value);
+              if (field in studentSchema.shape) {
+                form.setError(field as keyof StudentFormValues, { message });
+              }
+              return `${field.replaceAll("_", " ")}: ${message}`;
+            })
+          : [];
       const msg =
-        d?.detail ||
-        (d && typeof d === "object"
-          ? Object.entries(d)
-              .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : v}`)
-              .join(" · ")
-          : null) ||
+        (typeof d?.detail === "string" && d.detail) ||
+        fieldErrors.filter((message) => !message.endsWith(": ")).join(" · ") ||
+        err?.message ||
         "Could not save student";
       toast.error(String(msg));
     } finally {
@@ -393,7 +517,7 @@ export default function StudentFormDialog({
           <DialogDescription>
             {isEdit
               ? "Update learner and guardian details."
-              : "Register a continuing / mid-term learner. Required: name, gender, DOB, grade, boarding, guardian, and this term fee structure. They appear on Finance → Clearance if a balance remains, otherwise Students → Active."}
+              : "Register a continuing / mid-term learner. Complete the marked identity, placement, health, guardian and fee details. Academic year and term come from the selected fee structure; learners with a balance go to Finance → Clearance, otherwise Students → Active."}
           </DialogDescription>
         </DialogHeader>
 
@@ -403,6 +527,14 @@ export default function StudentFormDialog({
           ) : (
             <Form {...form}>
               <form id="student-intake-form" onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+                <p className="text-xs text-muted-foreground">
+                  Fields marked <span className="font-semibold text-destructive">*</span> are required.
+                </p>
+                {optionsError && (
+                  <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+                    {optionsError}
+                  </p>
+                )}
                 {isEdit && admissionNumber && (
                   <div>
                     <label className="text-sm font-medium">Admission number</label>
@@ -415,23 +547,25 @@ export default function StudentFormDialog({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {(
                       [
-                        ["first_name", "First name *"],
+                        ["first_name", "First name", undefined, true],
                         ["middle_name", "Middle name"],
-                        ["last_name", "Last name *"],
+                        ["last_name", "Last name", undefined, true],
                         ["preferred_name", "Preferred name"],
-                        ["date_of_birth", "Date of birth *", "date"],
+                        ["date_of_birth", "Date of birth", "date", true],
                         ["learner_id", "Learner ID / UPI"],
                         ["birth_certificate_number", "Birth certificate no."],
-                        ["nationality", "Nationality"],
-                      ] as [keyof StudentFormValues, string, string?][]
-                    ).map(([name, label, type]) => (
+                        ["nationality", "Nationality", undefined, !isEdit],
+                      ] as [keyof StudentFormValues, string, string?, boolean?][]
+                    ).map(([name, label, type, required]) => (
                       <FormField
                         key={name}
                         control={form.control}
                         name={name}
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>{label}</FormLabel>
+                            <FormLabel>
+                              {required ? <RequiredLabel>{label}</RequiredLabel> : label}
+                            </FormLabel>
                             <FormControl>
                               <Input type={type || "text"} {...field} value={field.value || ""} />
                             </FormControl>
@@ -445,7 +579,7 @@ export default function StudentFormDialog({
                       name="gender"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Gender *</FormLabel>
+                          <FormLabel><RequiredLabel>Gender</RequiredLabel></FormLabel>
                           <Select onValueChange={field.onChange} value={field.value || ""}>
                             <FormControl>
                               <SelectTrigger>
@@ -455,6 +589,7 @@ export default function StudentFormDialog({
                             <SelectContent>
                               <SelectItem value="MALE">Male</SelectItem>
                               <SelectItem value="FEMALE">Female</SelectItem>
+                              <SelectItem value="OTHER">Other</SelectItem>
                             </SelectContent>
                           </Select>
                           <FormMessage />
@@ -466,7 +601,7 @@ export default function StudentFormDialog({
                       name="boarding_status"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Boarding *</FormLabel>
+                          <FormLabel><RequiredLabel>Boarding</RequiredLabel></FormLabel>
                           <Select onValueChange={field.onChange} value={field.value || "DAY"}>
                             <FormControl>
                               <SelectTrigger>
@@ -476,6 +611,7 @@ export default function StudentFormDialog({
                             <SelectContent>
                               <SelectItem value="DAY">Day</SelectItem>
                               <SelectItem value="BOARDING">Boarding</SelectItem>
+                              <SelectItem value="MIXED">Mixed</SelectItem>
                             </SelectContent>
                           </Select>
                           <FormMessage />
@@ -492,7 +628,7 @@ export default function StudentFormDialog({
                     name="current_class"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Class / grade *</FormLabel>
+                        <FormLabel><RequiredLabel>Class / grade</RequiredLabel></FormLabel>
                         <Select onValueChange={field.onChange} value={field.value || ""}>
                           <FormControl>
                             <SelectTrigger>
@@ -508,6 +644,45 @@ export default function StudentFormDialog({
                           </SelectContent>
                         </Select>
                         <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="section"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {isEdit ? "Section" : <RequiredLabel>Section</RequiredLabel>}
+                        </FormLabel>
+                        <Select
+                          onValueChange={field.onChange}
+                          value={field.value || ""}
+                          disabled={!selectedClass || sectionsLoading || !!sectionsError}
+                        >
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue
+                                placeholder={sectionsLoading ? "Loading sections…" : "Select section"}
+                              />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {sections.map((section) => (
+                              <SelectItem key={String(section.id)} value={String(section.id)}>
+                                {section.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                        {sectionsError ? (
+                          <p role="alert" className="text-sm text-destructive">{sectionsError}</p>
+                        ) : !sectionsLoading && selectedClass && sections.length === 0 ? (
+                          <p className="text-xs text-muted-foreground">
+                            No sections are configured for this class. Add one in Academics before registering.
+                          </p>
+                        ) : null}
                       </FormItem>
                     )}
                   />
@@ -536,27 +711,65 @@ export default function StudentFormDialog({
                         </FormItem>
                       )}
                     />
+                    {form.watch("boarding_status") === "BOARDING" && (
+                      <>
+                        <FormField
+                          control={form.control}
+                          name="house"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>
+                                {isEdit ? "House" : <RequiredLabel>House</RequiredLabel>}
+                              </FormLabel>
+                              <FormControl>
+                                <Input {...field} value={field.value || ""} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                        <FormField
+                          control={form.control}
+                          name="dorm_room"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>
+                                {isEdit ? "Dorm room" : <RequiredLabel>Dorm room</RequiredLabel>}
+                              </FormLabel>
+                              <FormControl>
+                                <Input {...field} value={field.value || ""} />
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      </>
+                    )}
                   </div>
                 </section>
 
                 <section className="space-y-3">
-                  <h3 className="text-sm font-semibold text-teal-900">Primary guardian *</h3>
+                  <h3 className="text-sm font-semibold text-teal-900">
+                    Primary guardian <span className="text-destructive" aria-hidden="true">*</span>
+                  </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {(
                       [
-                        ["primary_guardian_name", "Full name *"],
-                        ["primary_guardian_phone", "Phone *"],
+                        ["primary_guardian_name", "Full name", true],
+                        ["primary_guardian_phone", "Phone", true],
+                        ["primary_guardian_id_number", "ID / passport number", !isEdit],
                         ["primary_guardian_email", "Email"],
-                        ["primary_guardian_id_number", "ID number"],
-                      ] as [keyof StudentFormValues, string][]
-                    ).map(([name, label]) => (
+                      ] as [keyof StudentFormValues, string, boolean?][]
+                    ).map(([name, label, required]) => (
                       <FormField
                         key={name}
                         control={form.control}
                         name={name}
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>{label}</FormLabel>
+                            <FormLabel>
+                              {required ? <RequiredLabel>{label}</RequiredLabel> : label}
+                            </FormLabel>
                             <FormControl>
                               <Input {...field} value={field.value || ""} />
                             </FormControl>
@@ -570,7 +783,7 @@ export default function StudentFormDialog({
                       name="primary_guardian_relationship"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Relationship *</FormLabel>
+                          <FormLabel><RequiredLabel>Relationship</RequiredLabel></FormLabel>
                           <Select onValueChange={field.onChange} value={field.value || "GUARDIAN"}>
                             <FormControl>
                               <SelectTrigger>
@@ -598,30 +811,38 @@ export default function StudentFormDialog({
                       Select this term&apos;s fee structure and enter amount already paid. If a balance
                       remains after that payment, the learner goes to <strong>Finance → Clearance</strong>.
                       Zero balance → <strong>Active</strong> on the students list.
+                      The academic year and term come from the selected fee structure.
                     </p>
                     <FormField
                       control={form.control}
                       name="fee_structure_id"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Fee structure *</FormLabel>
+                          <FormLabel><RequiredLabel>Fee structure</RequiredLabel></FormLabel>
                           <Select onValueChange={field.onChange} value={field.value || ""}>
                             <FormControl>
                               <SelectTrigger>
-                                <SelectValue placeholder="Select structure (recommended)" />
+                                <SelectValue placeholder="Select structure for this class" />
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
-                              {structures.map((s) => (
+                              {matchingStructures.map((s) => (
                                 <SelectItem key={String(s.id)} value={String(s.id)}>
                                   {s.name || s.title || `Structure #${s.id}`}
                                   {s.period_name ? ` · ${s.period_name}` : ""}
-                                  {s.academic_year ? ` · ${s.academic_year}` : ""}
+                                  {academicYearLabel(s.academic_year)
+                                    ? ` · ${academicYearLabel(s.academic_year)}`
+                                    : ""}
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
                           <FormMessage />
+                          {!optionsLoading && selectedClass && matchingStructures.length === 0 && (
+                            <p className="text-xs text-destructive">
+                              No active fee structure is configured for this class. Add one in Finance before registering.
+                            </p>
+                          )}
                         </FormItem>
                       )}
                     />
@@ -672,6 +893,31 @@ export default function StudentFormDialog({
 
                 <section className="space-y-3">
                   <h3 className="text-sm font-semibold text-teal-900">Medical / notes (optional)</h3>
+                  <FormField
+                    control={form.control}
+                    name="vaccination_status"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {isEdit ? "Vaccination status" : <RequiredLabel>Vaccination status</RequiredLabel>}
+                        </FormLabel>
+                        <Select onValueChange={field.onChange} value={field.value || ""}>
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select vaccination status" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="UP_TO_DATE">Up to date</SelectItem>
+                            <SelectItem value="PARTIAL">Partial</SelectItem>
+                            <SelectItem value="NOT_IMMUNIZED">Not immunized</SelectItem>
+                            <SelectItem value="UNKNOWN">Unknown</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {(
                       [
@@ -739,7 +985,11 @@ export default function StudentFormDialog({
             type="submit"
             form="student-intake-form"
             className="flex-1"
-            disabled={saving || loadingDetail}
+            disabled={
+              saving ||
+              loadingDetail ||
+              (!isEdit && (optionsLoading || !!optionsError))
+            }
           >
             {saving ? "Saving…" : isEdit ? "Save changes" : "Register student"}
           </Button>
