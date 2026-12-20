@@ -49,7 +49,7 @@ const studentSchema = z.object({
   district: z.string().optional(),
   section: z.string().optional(),
   learner_id: z.string().optional(),
-  birth_certificate_number: z.string().optional(),
+  birth_certificate_number: z.string().trim().min(1, "Birth certificate number is required"),
   passport_number: z.string().optional(),
   current_class: z.string().min(1, "Class / grade is required"),
   boarding_status: z.string().min(1, "Boarding status is required"),
@@ -368,7 +368,7 @@ export default function StudentFormDialog({
         const requiredFields: [keyof StudentFormValues, string][] = [
           ["nationality", "Nationality"],
           ["current_class", "Class / grade"],
-          ["section", "Section"],
+          ["section", "Stream"],
           ["vaccination_status", "Vaccination status"],
           ["primary_guardian_name", "Guardian name"],
           ["primary_guardian_phone", "Guardian phone"],
@@ -553,7 +553,7 @@ export default function StudentFormDialog({
                         ["preferred_name", "Preferred name"],
                         ["date_of_birth", "Date of birth", "date", true],
                         ["learner_id", "Learner ID / UPI"],
-                        ["birth_certificate_number", "Birth certificate no."],
+                        ["birth_certificate_number", "Birth certificate no.", undefined, true],
                         ["nationality", "Nationality", undefined, !isEdit],
                       ] as [keyof StudentFormValues, string, string?, boolean?][]
                     ).map(([name, label, type, required]) => (
@@ -653,7 +653,7 @@ export default function StudentFormDialog({
                     render={({ field }) => (
                       <FormItem>
                         <FormLabel>
-                          {isEdit ? "Section" : <RequiredLabel>Section</RequiredLabel>}
+                          {isEdit ? "Stream" : <RequiredLabel>Stream</RequiredLabel>}
                         </FormLabel>
                         <Select
                           onValueChange={field.onChange}
@@ -663,7 +663,7 @@ export default function StudentFormDialog({
                           <FormControl>
                             <SelectTrigger>
                               <SelectValue
-                                placeholder={sectionsLoading ? "Loading sections…" : "Select section"}
+                                placeholder={sectionsLoading ? "Loading streams…" : "Select stream"}
                               />
                             </SelectTrigger>
                           </FormControl>
@@ -680,7 +680,7 @@ export default function StudentFormDialog({
                           <p role="alert" className="text-sm text-destructive">{sectionsError}</p>
                         ) : !sectionsLoading && selectedClass && sections.length === 0 ? (
                           <p className="text-xs text-muted-foreground">
-                            No sections are configured for this class. Add one in Academics before registering.
+                            No streams are configured for this class. Add one in Academics before registering.
                           </p>
                         ) : null}
                       </FormItem>

@@ -44,6 +44,9 @@ interface ClassLogisticsStepProps {
   updateForm: (field: string, value: any) => void;
   schoolHierarchy: "secondary" | "primary" | "simple";
   gradeLabel?: string;
+  sections: Array<{ id: string | number; name: string }>;
+  sectionsLoading: boolean;
+  sectionsError: string;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -55,6 +58,9 @@ const ClassLogisticsStep = ({
   updateForm,
   schoolHierarchy,
   gradeLabel,
+  sections,
+  sectionsLoading,
+  sectionsError,
 }: ClassLogisticsStepProps) => (
   <div className="space-y-6">
     <h3 className="text-lg font-semibold">Class & Placement Logistics</h3>
@@ -73,20 +79,24 @@ const ClassLogisticsStep = ({
         />
       </div>
 
-      {/* Section - Common to both (Boys/Girls or Lower/Upper Primary) */}
+      {/* Stream - configured within the selected class */}
       <div>
-        <Label>Section *</Label>
-        <Input
+        <Label>Stream *</Label>
+        <Select
           value={formData.section ?? ""}
-          onChange={(e) => updateForm("section", e.target.value)}
-          placeholder={
-            schoolHierarchy === "secondary"
-              ? "Boys, Girls, Mixed..."
-              : "Lower Primary, Upper Primary, Red House..."
-          }
-        />
+          onValueChange={(value) => updateForm("section", value)}
+          disabled={!formData.current_class || sectionsLoading || !!sectionsError}
+        >
+          <SelectTrigger><SelectValue placeholder={sectionsLoading ? "Loading streams…" : "Select stream"} /></SelectTrigger>
+          <SelectContent>
+            {sections.map((section) => (
+              <SelectItem key={String(section.id)} value={String(section.id)}>{section.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {sectionsError ? <p role="alert" className="text-xs text-destructive mt-1">{sectionsError}</p> : !sectionsLoading && formData.current_class && sections.length === 0 ? <p className="text-xs text-muted-foreground mt-1">No streams are configured for this class. Add one in Academics before enrolling.</p> : null}
         <p className="text-xs text-muted-foreground mt-1">
-          {schoolHierarchy === "secondary" ? "Gender or house grouping" : "Primary level or house"}
+          Choose the stream configured for this class.
         </p>
       </div>
 
@@ -310,6 +320,9 @@ export default function EnrollmentWizardModal({
   onEnrolled,
 }: Props) {
   const [loading, setLoading] = useState(false);
+  const [sections, setSections] = useState<Array<{ id: string | number; name: string }>>([]);
+  const [sectionsLoading, setSectionsLoading] = useState(false);
+  const [sectionsError, setSectionsError] = useState("");
   const [currentStep, setCurrentStep] = useState(1);
   const totalSteps = 6;
   const [gradeLabel, setGradeLabel] = useState(() => {
@@ -484,6 +497,35 @@ export default function EnrollmentWizardModal({
   const [formData, setFormData] = useState<Record<string, any>>(() =>
     buildFormFromApplication(applicationData, format(new Date(), "yyyy-MM-dd"))
   );
+
+  useEffect(() => {
+    const gradeId = String(formData.current_class || "");
+    let cancelled = false;
+    if (!open || !gradeId) {
+      setSections([]);
+      setSectionsError("");
+      setSectionsLoading(false);
+      return;
+    }
+    setSectionsLoading(true);
+    setSectionsError("");
+    api.get("/academics/sections/", {
+      params: { grade_level: gradeId },
+      headers: currentSchool?.id ? { "X-School-ID": String(currentSchool.id) } : undefined,
+    }).then(({ data }) => {
+      if (cancelled) return;
+      const list = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : Array.isArray(data?.data) ? data.data : [];
+      setSections(list.filter((section: any) => section.is_active !== false));
+    }).catch(() => {
+      if (!cancelled) {
+        setSections([]);
+        setSectionsError("Could not load streams for this class.");
+      }
+    }).finally(() => {
+      if (!cancelled) setSectionsLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [open, formData.current_class, currentSchool?.id]);
 
   const [feeStructures, setFeeStructures] = useState<any[]>([]);
   const [applicationCharges, setApplicationCharges] = useState<any[]>([]);
@@ -968,7 +1010,7 @@ export default function EnrollmentWizardModal({
   const validateStep = (step: number) => {
     switch (step) {
       case 1: {
-        // Identity: core bio required; photo & birth certificate are optional
+        // Identity: core bio required; supporting documents are optional
         return Boolean(
           String(formData.first_name || "").trim() &&
           String(formData.last_name || "").trim() &&
@@ -1024,13 +1066,15 @@ export default function EnrollmentWizardModal({
         if (!String(formData.nationality || "").trim()) missing.push("Nationality");
         toast.error(
           missing.length
-            ? `Required: ${missing.join(", ")}. Photo and birth certificate are optional.`
+            ? `Required: ${missing.join(", ")}. Photo and birth certificate upload are optional.`
             : "Please complete required identity fields."
         );
       } else if (currentStep === 3) {
         const missing: string[] = [];
         if (!formData.current_class) missing.push("Class / grade");
-        if (!String(formData.section || "").trim()) missing.push("Section");
+        if (!String(formData.section || "").trim()) missing.push("Stream");
+        if (sectionsLoading) missing.push("Stream options are still loading");
+        if (sectionsError) missing.push("Stream options could not be loaded");
         if (formData.boarding_status === "BOARDING") {
           if (!String(formData.house || "").trim()) missing.push("House");
           if (!String(formData.dorm_room || "").trim()) missing.push("Dorm / room");
@@ -1096,6 +1140,7 @@ export default function EnrollmentWizardModal({
       // Never send a stale fee_structure_id — backend matches by year + term + grade
       payload.delete("fee_structure_id");
       payload.delete("fee_structure");
+      payload.delete("stream");
 
       if (formData.payment_plan) {
         payload.set("payment_plan", String(formData.payment_plan));   // This is important
@@ -1176,7 +1221,7 @@ export default function EnrollmentWizardModal({
                 { label: "Date of Birth *", key: "date_of_birth", type: "date" },
                 { label: "Nationality *", key: "nationality" },
                 { label: "Learner ID / UPI", key: "learner_id" },
-                { label: "Birth Certificate Number (optional)", key: "birth_certificate_number" },
+                { label: "Birth Certificate Number", key: "birth_certificate_number" },
                 { label: "Passport Number (non-Citizen)", key: "passport_number" },
               ].map(({ label, key, type = "text" }) => (
                 <div key={key}>
@@ -1399,6 +1444,9 @@ export default function EnrollmentWizardModal({
             applicationData={applicationData}
             updateForm={updateForm}
             schoolHierarchy={schoolHierarchy}   // ← Add this
+            sections={sections}
+            sectionsLoading={sectionsLoading}
+            sectionsError={sectionsError}
           />
         );
 
