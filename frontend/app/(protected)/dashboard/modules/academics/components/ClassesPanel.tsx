@@ -35,8 +35,8 @@ import {
 import {
   fetchAcademicYears, createAcademicYear, activateAcademicYear, addTerm,
   setCurrentTerm, setTermLocked, seedDefaultTerms, fetchCurrentCalendar, fetchLearnerProgress,
-  fetchGradeLevels, createGradeLevel, createSection,
-  fetchClassRegister, ensureGradeSections, assignStudentsToSection,
+  fetchGradeLevels, createGradeLevel, createSection, createStream,
+  fetchClassRegister, assignStudentsToSection,
   fetchSubjects, createSubject, fetchCurricula,
   fetchGradeSubjects, assignSubjectToGrade, removeGradeSubject,
   seedSubjectMap, mapDefaultSubjectsForGrade,
@@ -70,11 +70,13 @@ export function ClassesPanel({
 }) {
   const [open, setOpen] = useState(false);
   const [sectionFor, setSectionFor] = useState<GradeLevel | null>(null);
+  const [streamFor, setStreamFor] = useState<GradeLevel | null>(null);
   const [form, setForm] = useState({
     name: "", short_name: "", order: 1, education_level: "PRIMARY", curriculum: 0,
   });
   const [secName, setSecName] = useState("A");
   const [secCap, setSecCap] = useState("");
+  const [streamName, setStreamName] = useState("");
   const [register, setRegister] = useState<{
     grade: GradeLevel;
     sectionId?: number | null;
@@ -127,7 +129,7 @@ export function ClassesPanel({
     mutationFn: () =>
       createSection({
         grade_level: sectionFor!.id,
-        name: secName.trim() || "A",
+        name: secName.trim(),
         capacity: secCap ? Number(secCap) : undefined,
       }),
     onSuccess: () => {
@@ -140,17 +142,15 @@ export function ClassesPanel({
     onError: () => toast.error("Could not add section"),
   });
 
-  const ensureMut = useMutation({
-    mutationFn: (gradeId: number) => ensureGradeSections(gradeId, ["A"]),
-    onSuccess: (data) => {
-      toast.success(
-        data?.created?.length
-          ? `Created section(s): ${data.created.join(", ")}`
-          : "Section already exists"
-      );
+  const streamMut = useMutation({
+    mutationFn: () => createStream({ grade_level: streamFor!.id, name: streamName.trim() }),
+    onSuccess: () => {
+      toast.success("Stream added");
+      setStreamFor(null);
+      setStreamName("");
       onRefresh();
     },
-    onError: () => toast.error("Could not create default section"),
+    onError: () => toast.error("Could not add stream"),
   });
 
   const sectionAssignMut = useMutation({
@@ -210,7 +210,7 @@ export function ClassesPanel({
         </Button>
       </div>
       {!curricula.length && (
-        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">
+          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-100 rounded-xl px-4 py-3">
           Add a curriculum first (often done during onboarding), then create grade levels.
         </p>
       )}
@@ -222,6 +222,7 @@ export function ClassesPanel({
         <div className="grid md:grid-cols-2 gap-3">
           {grades.slice().sort((a, b) => a.order - b.order).map((g) => {
             const sections = g.sections || [];
+            const streams = g.streams || [];
             const total = g.student_count ?? 0;
             return (
               <Card key={g.id} className="border-border rounded-2xl overflow-hidden">
@@ -295,16 +296,9 @@ export function ClassesPanel({
                     <Button size="sm" variant="outline" onClick={() => setSectionFor(g)}>
                       <Plus className="h-3.5 w-3.5 mr-1" /> Section
                     </Button>
-                    {sections.length === 0 && (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={ensureMut.isPending}
-                        onClick={() => ensureMut.mutate(g.id)}
-                      >
-                        Add default “A”
-                      </Button>
-                    )}
+                    <Button size="sm" variant="outline" onClick={() => setStreamFor(g)}>
+                      <Plus className="h-3.5 w-3.5 mr-1" /> Stream
+                    </Button>
                     {sections.map((s) => (
                       <Button
                         key={`to-sec-${g.id}-${s.id}`}
@@ -330,6 +324,10 @@ export function ClassesPanel({
                         → {s.name}
                       </Button>
                     ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 items-center text-xs">
+                    <span className="font-medium text-muted-foreground">Streams:</span>
+                    {streams.length ? streams.map((stream) => <Badge key={stream.id} variant="outline">{stream.name}</Badge>) : <span className="text-muted-foreground">None configured</span>}
                   </div>
                 </CardContent>
               </Card>
@@ -368,11 +366,11 @@ export function ClassesPanel({
       {/* New section */}
       <Dialog open={!!sectionFor} onOpenChange={(v) => !v && setSectionFor(null)}>
         <DialogContent className="w-[calc(100%-1.25rem)] rounded-2xl sm:max-w-md">
-          <DialogHeader><DialogTitle>Section for {sectionFor?.name}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Educational section for {sectionFor?.name}</DialogTitle></DialogHeader>
           <div className="space-y-3 py-2">
             <div>
               <Label>Section name</Label>
-              <Input value={secName} onChange={(e) => setSecName(e.target.value)} placeholder="A, B, East…" />
+              <Input value={secName} onChange={(e) => setSecName(e.target.value)} placeholder="Preschool, Lower Primary, Upper Primary…" />
             </div>
             <div>
               <Label>Capacity (optional)</Label>
@@ -381,7 +379,20 @@ export function ClassesPanel({
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setSectionFor(null)}>Cancel</Button>
-            <Button className="bg-primary" disabled={secMut.isPending} onClick={() => secMut.mutate()}>Add section</Button>
+            <Button className="bg-primary" disabled={secMut.isPending || !secName.trim()} onClick={() => secMut.mutate()}>Add section</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!streamFor} onOpenChange={(v) => !v && setStreamFor(null)}>
+        <DialogContent className="w-[calc(100%-1.25rem)] rounded-2xl sm:max-w-md">
+          <DialogHeader><DialogTitle>Stream for {streamFor?.name}</DialogTitle></DialogHeader>
+          <div className="space-y-3 py-2">
+            <div><Label>Stream name</Label><Input value={streamName} onChange={(e) => setStreamName(e.target.value)} placeholder="Blue, A, 10A…" /></div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setStreamFor(null)}>Cancel</Button>
+            <Button className="bg-primary" disabled={streamMut.isPending || !streamName.trim()} onClick={() => streamMut.mutate()}>Add stream</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -413,6 +424,7 @@ export function ClassesPanel({
                       <th className="px-3 py-2">Adm #</th>
                       <th className="px-3 py-2">Name</th>
                       <th className="px-3 py-2">Section</th>
+                      <th className="px-3 py-2">Stream</th>
                       <th className="px-3 py-2">Status</th>
                     </tr>
                   </thead>
@@ -422,6 +434,7 @@ export function ClassesPanel({
                         <td className="px-3 py-2 font-mono text-xs">{s.admission_number || "—"}</td>
                         <td className="px-3 py-2 font-medium">{s.full_name}</td>
                         <td className="px-3 py-2">{s.section_name || "—"}</td>
+                        <td className="px-3 py-2">{s.stream_name || "—"}</td>
                         <td className="px-3 py-2">
                           <Badge variant="secondary" className="text-[10px]">
                             {s.status}

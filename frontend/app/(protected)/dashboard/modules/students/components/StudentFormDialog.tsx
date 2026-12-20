@@ -290,7 +290,10 @@ export default function StudentFormDialog({
   }, [open]);
 
   useEffect(() => {
-    if (!isEdit) form.setValue("section", "");
+    if (!isEdit) {
+      form.setValue("section", "");
+      form.setValue("stream", "");
+    }
     if (!open || !selectedClass) {
       setSections([]);
       setStreams([]);

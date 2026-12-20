@@ -32,6 +32,7 @@ export type GradeLevel = {
   curriculum: number;
   curriculum_name?: string;
   sections: Section[];
+  streams: Stream[];
   section_count: number;
   student_count: number;
 };
@@ -46,6 +47,14 @@ export type Section = {
   class_teacher?: string | null;
   class_teacher_name?: string | null;
   class_teacher_email?: string | null;
+};
+
+export type Stream = {
+  id: number;
+  grade_level: number;
+  name: string;
+  capacity?: number | null;
+  is_active: boolean;
 };
 
 export type Subject = {
@@ -116,6 +125,11 @@ export async function createSection(payload: {
     is_active: true,
   });
   return data as Section;
+}
+
+export async function createStream(payload: { grade_level: number; name: string; capacity?: number }) {
+  const { data } = await api.post("/academics/streams/", { ...payload, is_active: true });
+  return data as Stream;
 }
 
 export async function fetchSubjects() {
@@ -217,6 +231,7 @@ export type ClassRegisterStudent = {
   status: string;
   section_id?: string | null;
   section_name?: string | null;
+  stream_name?: string | null;
   admission_date?: string | null;
 };
 

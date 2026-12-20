@@ -298,7 +298,7 @@ export default function StudentsPage() {
             </div>
 
             <div>
-              <label className="text-sm font-medium mb-1.5 block">Section</label>
+              <label className="text-sm font-medium mb-1.5 block">Section (educational grouping)</label>
               <Select value={sectionFilter} onValueChange={setSectionFilter}>
                 <SelectTrigger>
                   <SelectValue placeholder="All Sections" />

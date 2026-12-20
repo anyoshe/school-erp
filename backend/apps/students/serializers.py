@@ -121,6 +121,8 @@ class StudentEditSerializer(serializers.ModelSerializer):
             "house",
             "dorm_room",
             "current_class",
+            "section",
+            "stream",
             "blood_group",
             "allergies",
             "chronic_conditions",
@@ -556,7 +558,9 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
                 )
             stream = attrs.get("stream")
             if stream is not None and grade is not None and (
-                stream.grade_level_id != grade.id or not stream.is_active
+                stream.grade_level_id != grade.id
+                or stream.grade_level.school_id != school.id
+                or not stream.is_active
             ):
                 raise serializers.ValidationError(
                     {"stream": "Select an active stream for the selected class."}

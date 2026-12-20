@@ -684,6 +684,20 @@ class StreamViewSet(viewsets.ModelViewSet):
             qs = qs.filter(grade_level_id=grade_id)
         return qs
 
+    def perform_create(self, serializer):
+        grade = serializer.validated_data["grade_level"]
+        if grade.school_id not in set(accessible_school_ids(self.request)):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Invalid grade level for this school.")
+        serializer.save()
+
+    def perform_update(self, serializer):
+        grade = serializer.validated_data.get("grade_level", serializer.instance.grade_level)
+        if grade.school_id not in set(accessible_school_ids(self.request)):
+            from rest_framework.exceptions import PermissionDenied
+            raise PermissionDenied("Invalid grade level for this school.")
+        serializer.save()
+
 
 class SubjectViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
@@ -859,7 +873,7 @@ class ClassRegisterView(APIView):
         qs = (
             Student.objects.filter(school=school, current_class=grade)
             .exclude(status__in=["TRANSFERRED", "WITHDRAWN", "GRADUATED"])
-            .select_related("current_class", "section")
+            .select_related("current_class", "section", "stream")
             .order_by("last_name", "first_name")
         )
         if section:
@@ -878,6 +892,7 @@ class ClassRegisterView(APIView):
                 "status": s.status or "",
                 "section_id": str(s.section_id) if s.section_id else None,
                 "section_name": s.section.name if s.section_id and s.section else None,
+                "stream_name": s.stream.name if s.stream_id and s.stream else None,
                 "admission_date": str(s.admission_date) if getattr(s, "admission_date", None) else None,
             })
 

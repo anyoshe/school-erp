@@ -150,27 +150,6 @@ const ClassLogisticsStep = ({
         </>
       )}
 
-      {/* ────── STREAM FIELD - Different meaning per school type ────── */}
-      <div>
-        <Label>
-          {schoolHierarchy === "secondary" ? "Stream (Class Division)" : "Stream"}
-        </Label>
-        <Input
-          value={formData.stream ?? ""}
-          onChange={(e) => updateForm("stream", e.target.value)}
-          placeholder={
-            schoolHierarchy === "secondary"
-              ? "e.g. Blue, Orange, Green, 10A..."
-              : "e.g. Green, Orange, A, B, Red..."
-          }
-        />
-        <p className="text-xs text-muted-foreground mt-1">
-          {schoolHierarchy === "secondary"
-            ? "Final division/stream within track (e.g. Grade 10 Blue)"
-            : "Used to divide classes in primary (e.g. Grade 1 Green / Grade 1 Orange)"}
-        </p>
-      </div>
-
       {/* Boarding Status */}
       <div>
         <Label>Boarding Status *</Label>
@@ -533,7 +512,7 @@ export default function EnrollmentWizardModal({
     }).catch(() => {
       if (!cancelled) {
         setSections([]);
-        setSectionsError("Could not load streams for this class.");
+        setSectionsError("Could not load sections for this class.");
       }
     }).finally(() => {
       if (!cancelled) setSectionsLoading(false);

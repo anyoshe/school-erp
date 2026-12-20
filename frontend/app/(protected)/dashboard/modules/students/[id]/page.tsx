@@ -477,6 +477,7 @@ export default function StudentProfilePage() {
 
             <div className="space-y-2 text-sm">
               <p><strong>Class:</strong> {classLabel}</p>
+              <p><strong>Section:</strong> {typeof student.section === "object" && student.section ? (student.section as any).name : (student.section || "N/A")}</p>
               <p><strong>Stream:</strong> {typeof student.stream === "object" && student.stream ? (student.stream as any).name : (student.stream || "N/A")}</p>
               <p><strong>Boarding:</strong> {student.boarding_status || "N/A"}</p>
               <p><strong>Special Needs:</strong> {(student as any).special_needs || "None"}</p>

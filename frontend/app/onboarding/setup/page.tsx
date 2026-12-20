@@ -1142,7 +1142,7 @@ function SetupWizardContent() {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                           {/* Sections */}
                           <div>
-                            <label className="block text-sm font-medium mb-3">Sections / Houses</label>
+                            <label className="block text-sm font-medium mb-3">Educational sections</label>
                             <div className="flex flex-wrap gap-2 mb-3">
                               {(formData.sections[grade.id] || []).map((sec, i) => (
                                 <Badge key={i} variant="secondary">
@@ -1156,7 +1156,7 @@ function SetupWizardContent() {
                               ))}
                             </div>
                             <input
-                              placeholder="Add section (e.g. Red House)"
+                              placeholder="Add section (e.g. Preschool, Lower Primary, Upper Primary)"
                               className="w-full border rounded-lg px-4 py-3"
                               onKeyDown={(e) => {
                                 if (e.key === "Enter" && e.currentTarget.value.trim()) {
@@ -1173,7 +1173,7 @@ function SetupWizardContent() {
 
                           {/* Streams */}
                           <div>
-                            <label className="block text-sm font-medium mb-3">Streams / Classes</label>
+                            <label className="block text-sm font-medium mb-3">Streams within this class</label>
                             <div className="flex flex-wrap gap-2 mb-3">
                               {(formData.streams[grade.id] || []).map((str, i) => (
                                 <Badge key={i} variant="secondary" className="bg-secondary-50 text-secondary-700">
@@ -1187,7 +1187,7 @@ function SetupWizardContent() {
                               ))}
                             </div>
                             <input
-                              placeholder="Add stream (e.g. 10 East, Science A)"
+                              placeholder="Add stream (e.g. Blue, A, 10A)"
                               className="w-full border rounded-lg px-4 py-3"
                               onKeyDown={(e) => {
                                 if (e.key === "Enter" && e.currentTarget.value.trim()) {
