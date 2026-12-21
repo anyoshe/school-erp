@@ -35,7 +35,7 @@ import {
 import {
   fetchAcademicYears, createAcademicYear, activateAcademicYear, addTerm,
   setCurrentTerm, setTermLocked, seedDefaultTerms, fetchCurrentCalendar, fetchLearnerProgress,
-  fetchGradeLevels, createGradeLevel, createSection, createStream,
+  fetchGradeLevels, createGradeLevel, createSection, setEducationalSection, createStream,
   fetchClassRegister, assignStudentsToSection,
   fetchSubjects, createSubject, fetchCurricula,
   fetchGradeSubjects, assignSubjectToGrade, removeGradeSubject,
@@ -60,6 +60,24 @@ import {
 
 import { AdoptCurriculumPanel } from "./AdoptCurriculumPanel";
 
+const STANDARD_SECTIONS = [
+  "Pre School",
+  "Lower Primary",
+  "Upper Primary",
+  "Junior School",
+  "Senior School",
+] as const;
+
+function suggestSection(g: { education_level?: string | null }) {
+  const level = (g.education_level || "").toUpperCase();
+  if (level.includes("PRE")) return "Pre School";
+  if (level.includes("LOWER")) return "Lower Primary";
+  if (level.includes("UPPER")) return "Upper Primary";
+  if (level.includes("JUNIOR")) return "Junior School";
+  if (level.includes("SENIOR")) return "Senior School";
+  return "Lower Primary";
+}
+
 export function ClassesPanel({
   grades, curricula, loading, onRefresh,
 }: {
@@ -74,7 +92,7 @@ export function ClassesPanel({
   const [form, setForm] = useState({
     name: "", short_name: "", order: 1, education_level: "PRIMARY", curriculum: 0,
   });
-  const [secName, setSecName] = useState("A");
+  const [secName, setSecName] = useState("Lower Primary");
   const [streamName, setStreamName] = useState("");
   const [register, setRegister] = useState<{
     grade: GradeLevel;
@@ -125,18 +143,18 @@ export function ClassesPanel({
   });
 
   const secMut = useMutation({
-    mutationFn: () =>
-      createSection({
-        grade_level: sectionFor!.id,
-        name: secName.trim(),
-      }),
+    mutationFn: () => setEducationalSection(sectionFor!.id, secName.trim()),
     onSuccess: () => {
-      toast.success("Section added");
+      toast.success("Educational section set for this grade");
       setSectionFor(null);
-      setSecName("A");
       onRefresh();
     },
-    onError: () => toast.error("Could not add section"),
+    onError: (err: any) =>
+      toast.error(
+        err?.response?.data?.name?.[0] ||
+          err?.response?.data?.detail ||
+          "Could not set section"
+      ),
   });
 
   const streamMut = useMutation({
@@ -241,10 +259,10 @@ export function ClassesPanel({
                   <div className="flex flex-wrap gap-1.5">
                     {sections.length === 0 ? (
                         <span className="text-xs text-amber-800 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full">
-                        Select one educational section
+                        No educational section yet — use Choose section
                       </span>
                     ) : (
-                      sections.map((s) => (
+                      sections.slice(0, 1).map((s) => (
                         <div
                           key={s.id}
                           className="flex flex-col gap-1 rounded-xl border border-border bg-white px-2.5 py-1.5 min-w-[9rem]"
@@ -289,11 +307,11 @@ export function ClassesPanel({
                     <Button size="sm" variant="outline" onClick={() => openRegister(g, null, null)}>
                       Class register
                     </Button>
-                    {sections.length === 0 ? <Button size="sm" variant="outline" onClick={() => setSectionFor(g)}><Plus className="h-3.5 w-3.5 mr-1" /> Set section</Button> : null}
+                    {sections.length === 0 ? <Button size="sm" variant="outline" onClick={() => { setSectionFor(g); setSecName(suggestSection(g)); }}><Plus className="h-3.5 w-3.5 mr-1" /> Set section</Button> : null}
                     <Button size="sm" variant="outline" onClick={() => setStreamFor(g)}>
                       <Plus className="h-3.5 w-3.5 mr-1" /> Stream
                     </Button>
-                    <Button size="sm" variant="ghost" className="text-primary" onClick={() => setSectionFor(g)}>{sections.length ? "Change section" : "Choose section"}</Button>
+                    <Button size="sm" variant="ghost" className="text-primary" onClick={() => { setSectionFor(g); setSecName(suggestSection(g)); }}>{sections.length ? "Change section" : "Choose section"}</Button>
                   </div>
                   <div className="flex flex-wrap gap-1.5 items-center text-xs">
                     <span className="font-medium text-muted-foreground">Streams:</span>
@@ -341,7 +359,9 @@ export function ClassesPanel({
             <div>
               <Label>Choose the educational section for this grade</Label>
               <select className="w-full h-10 rounded-md border border-input bg-background px-3" value={secName} onChange={(e) => setSecName(e.target.value)}>
-                {["Pre School", "Lower Primary", "Upper Primary", "Junior School", "Senior School"].map((name) => <option key={name} value={name}>{name}</option>)}
+                {STANDARD_SECTIONS.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
               </select>
               <p className="text-xs text-muted-foreground mt-2">One section applies to the whole grade. Choosing another section replaces the current default.</p>
             </div>

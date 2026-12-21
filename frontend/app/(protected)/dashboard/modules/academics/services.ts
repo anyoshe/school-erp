@@ -114,6 +114,14 @@ export async function createGradeLevel(payload: Record<string, unknown>) {
   return data as GradeLevel;
 }
 
+export async function setEducationalSection(gradeId: number | string, name: string) {
+  const { data } = await api.post(
+    `/academics/grade-levels/${gradeId}/set-educational-section/`,
+    { name }
+  );
+  return data;
+}
+
 export async function createSection(payload: {
   grade_level: number;
   name: string;

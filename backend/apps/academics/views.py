@@ -216,14 +216,7 @@ class CopyCurriculumTemplateAPIView(APIView):
             else:
                 grades_existing += 1
 
-            # Standard educational divisions are available on every grade at setup.
-            # Schools can add their own sections later; streams remain school-defined.
-            for section_name in ("Pre School", "Lower Primary", "Upper Primary", "Junior School", "Senior School"):
-                Section.objects.get_or_create(
-                    grade_level=grade,
-                    name=section_name,
-                    defaults={"is_active": True},
-                )
+            # Educational section is chosen once per grade in Academics (not all stages).
 
         # 3. Clone Departments (with department_ids filter)
         if department_ids is not None:
@@ -313,25 +306,47 @@ class GradeLevelViewSet(viewsets.ModelViewSet):
             )
 
         from .models import Section
-
-        # Backfill standard sections for existing schools as they open Academics.
-        # This is idempotent and does not create or modify school-defined streams.
-        standard_sections = (
-            "Pre School", "Lower Primary", "Upper Primary", "Junior School", "Senior School"
-        )
-        for grade in queryset.iterator():
-            if not Section.objects.filter(grade_level=grade, is_active=True).exists():
-                Section.objects.get_or_create(
-                    grade_level=grade,
-                    name=standard_sections[0],
-                    defaults={"is_active": True},
-                )
-
         from django.db.models import Prefetch
+        from collections import defaultdict
+
+        # Collapse legacy data where every stage was active on one grade.
+        LEVEL_DEFAULT = {
+            "PRE_PRIMARY": "Pre School",
+            "PRE_SCHOOL": "Pre School",
+            "LOWER_PRIMARY": "Lower Primary",
+            "UPPER_PRIMARY": "Upper Primary",
+            "JUNIOR_SECONDARY": "Junior School",
+            "JUNIOR_SCHOOL": "Junior School",
+            "SENIOR_SECONDARY": "Senior School",
+            "SENIOR_SCHOOL": "Senior School",
+        }
+        grade_ids = list(queryset.values_list("id", flat=True)[:500])
+        if grade_ids:
+            by_grade = defaultdict(list)
+            for sec in Section.objects.filter(
+                grade_level_id__in=grade_ids, is_active=True
+            ).only("id", "grade_level_id", "name"):
+                by_grade[sec.grade_level_id].append(sec)
+            level_map = {
+                g.id: (g.education_level or "").upper()
+                for g in queryset.model.objects.filter(id__in=grade_ids).only(
+                    "id", "education_level"
+                )
+            }
+            deactivate_ids = []
+            for gid, secs in by_grade.items():
+                if len(secs) <= 1:
+                    continue
+                preferred = LEVEL_DEFAULT.get(level_map.get(gid, ""), "")
+                keep = next((s for s in secs if s.name == preferred), secs[0])
+                deactivate_ids.extend(s.id for s in secs if s.id != keep.id)
+            if deactivate_ids:
+                Section.objects.filter(id__in=deactivate_ids).update(is_active=False)
+
         return queryset.select_related("curriculum", "school").prefetch_related(
             Prefetch(
                 "sections",
-                queryset=Section.objects.select_related(
+                queryset=Section.objects.filter(is_active=True).select_related(
                     "class_teacher", "class_teacher__user"
                 ),
             ),
@@ -340,6 +355,28 @@ class GradeLevelViewSet(viewsets.ModelViewSet):
 
     def perform_create(self, serializer):
         serializer.save(school=selected_school(self.request))
+
+    @action(detail=True, methods=["post"], url_path="set-educational-section")
+    def set_educational_section(self, request, pk=None):
+        """Assign exactly one educational section to this grade; deactivate others."""
+        from .models import Section
+        from .serializers import SectionSerializer
+
+        grade = self.get_object()
+        name = (request.data.get("name") or "").strip()
+        if not name:
+            return Response({"name": ["Select an educational section."]}, status=400)
+
+        Section.objects.filter(grade_level=grade, is_active=True).update(is_active=False)
+        sec, _ = Section.objects.get_or_create(
+            grade_level=grade,
+            name=name,
+            defaults={"is_active": True, "description": "Educational stage"},
+        )
+        if not sec.is_active:
+            sec.is_active = True
+            sec.save(update_fields=["is_active"])
+        return Response(SectionSerializer(sec, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="ensure-sections")
     def ensure_sections(self, request, pk=None):
@@ -684,10 +721,7 @@ class SectionViewSet(viewsets.ModelViewSet):
         if teacher and teacher.school_id not in set(accessible_school_ids(self.request)):
             from rest_framework.exceptions import PermissionDenied
             raise PermissionDenied("Class teacher must belong to this school.")
-        current = Section.objects.filter(grade_level=grade, is_active=True).first()
-        if current:
-            from rest_framework.exceptions import ValidationError
-            raise ValidationError({"grade_level": "This grade already has a selected educational section. Change it in Academics before adding another."})
+        Section.objects.filter(grade_level=grade, is_active=True).update(is_active=False)
         serializer.save(is_active=True)
 
     def perform_update(self, serializer):
