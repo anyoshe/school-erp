@@ -10,6 +10,27 @@ from typing import Any
 
 OTHER_CATEGORY = "Miscellaneous"
 
+# One-off admission pipeline charges — configured under School settings / ApplicationCharge.
+# Do not seed or offer these on term fee structures.
+ADMISSION_PIPELINE_FEE_NAMES = frozenset(
+    {
+        "interview fee",
+        "admission / registration fee",
+        "admission fee",
+        "registration fee",
+    }
+)
+ADMISSION_PIPELINE_CATEGORY = "admission & registration"
+
+
+def is_admission_pipeline_fee(name: str, category_name: str | None = None) -> bool:
+    n = (name or "").strip().lower()
+    c = (category_name or "").strip().lower()
+    if c == ADMISSION_PIPELINE_CATEGORY:
+        return True
+    return n in ADMISSION_PIPELINE_FEE_NAMES
+
+
 CORE_CATALOG: tuple[dict[str, Any], ...] = (
     {
         "category": "Tuition Fees",
@@ -18,15 +39,6 @@ CORE_CATALOG: tuple[dict[str, Any], ...] = (
         "items": (
             {"name": "Tuition / school fee", "frequency": "per_term", "is_optional": False},
             {"name": "Boarding fee", "frequency": "per_term", "is_optional": True},
-        ),
-    },
-    {
-        "category": "Admission & registration",
-        "display_order": 15,
-        "is_mandatory": True,
-        "items": (
-            {"name": "Interview fee", "frequency": "one_time", "is_optional": False},
-            {"name": "Admission / registration fee", "frequency": "one_time", "is_optional": False},
         ),
     },
     {
@@ -174,12 +186,14 @@ def ensure_fee_catalog(school, *, force: bool = False) -> dict[str, Any]:
         cat_n = FeeCategory.objects.filter(school=school).count()
         item_n = FeeItem.objects.filter(category__school=school, is_active=True).count()
         if cat_n >= max(3, len(CORE_CATALOG) - 3) and item_n >= 8:
+            deactivated = deactivate_admission_pipeline_catalogue(school)
             return {
                 "categories_created": 0,
                 "items_created": 0,
                 "categories": cat_n,
                 "items": item_n,
                 "skipped": True,
+                "admission_pipeline_items_hidden": deactivated,
             }
 
     cats_created = 0
@@ -224,11 +238,13 @@ def ensure_fee_catalog(school, *, force: bool = False) -> dict[str, Any]:
                 item.is_active = True
                 item.save(update_fields=["is_active"])
 
+    deactivated = deactivate_admission_pipeline_catalogue(school)
     return {
         "categories_created": cats_created,
         "items_created": items_created,
         "categories": FeeCategory.objects.filter(school=school).count(),
         "items": FeeItem.objects.filter(category__school=school).count(),
+        "admission_pipeline_items_hidden": deactivated,
     }
 
 
@@ -578,3 +594,24 @@ def dedupe_fee_items_all_schools(*, dry_run: bool = False) -> list:
     for school in School.objects.all().order_by("name"):
         results.append(dedupe_fee_items_for_school(school, dry_run=dry_run))
     return results
+
+
+def deactivate_admission_pipeline_catalogue(school) -> int:
+    """
+    Hide interview/admission registration catalogue items from fee structures.
+    Does not delete rows (may exist on old structures / kitties).
+    """
+    from apps.finance.models import FeeItem, FeeCategory
+
+    n = 0
+    for cat in FeeCategory.objects.filter(school=school):
+        if is_admission_pipeline_fee("", cat.name):
+            updated = FeeItem.objects.filter(category=cat, is_active=True).update(is_active=False)
+            n += updated
+            continue
+        for item in FeeItem.objects.filter(category=cat, is_active=True):
+            if is_admission_pipeline_fee(item.name, cat.name):
+                item.is_active = False
+                item.save(update_fields=["is_active"])
+                n += 1
+    return n

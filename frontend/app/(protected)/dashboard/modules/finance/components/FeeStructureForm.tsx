@@ -50,6 +50,20 @@ interface Props {
   cloneFromId?: string | null;
 }
 
+const ADMISSION_PIPELINE_NAMES = new Set([
+  "interview fee",
+  "admission / registration fee",
+  "admission fee",
+  "registration fee",
+]);
+
+function isAdmissionPipelineFee(name: string, category?: string) {
+  const n = (name || "").trim().toLowerCase();
+  const c = (category || "").trim().toLowerCase();
+  if (c === "admission & registration") return true;
+  return ADMISSION_PIPELINE_NAMES.has(n);
+}
+
 function asList(data: unknown): any[] {
   if (Array.isArray(data)) return data;
   if (data && typeof data === "object") {
@@ -163,30 +177,40 @@ export default function FeeStructureForm({
         feeItems = asList(seededItems.data);
       }
 
-      setCategories(
-        [...cats].sort(
-          (a, b) =>
-            (a.display_order ?? 999) - (b.display_order ?? 999) ||
-            a.name.localeCompare(b.name)
-        )
-      );
       setGradeLevels(grades);
 
-      const rows: FeeItemRow[] = feeItems.map((fi: any) => ({
-        id: String(fi.id),
-        name: fi.name,
-        category_id: String(fi.category?.id ?? fi.category_id ?? fi.category),
-        category_name:
-          fi.category?.name ||
-          cats.find((c) => String(c.id) === String(fi.category?.id ?? fi.category))
-            ?.name ||
-          "",
-        is_optional_default: !!fi.is_optional,
-        selected: false,
-        amount: "",
-        is_optional: !!fi.is_optional,
-      }));
+      const rows: FeeItemRow[] = feeItems
+        .map((fi: any) => {
+          const category_name =
+            fi.category?.name ||
+            cats.find((c) => String(c.id) === String(fi.category?.id ?? fi.category))
+              ?.name ||
+            "";
+          return {
+            id: String(fi.id),
+            name: fi.name,
+            category_id: String(fi.category?.id ?? fi.category_id ?? fi.category),
+            category_name,
+            is_optional_default: !!fi.is_optional,
+            selected: false,
+            amount: "",
+            is_optional: !!fi.is_optional,
+          };
+        })
+        .filter(
+          (row: FeeItemRow) =>
+            !isAdmissionPipelineFee(row.name, row.category_name)
+        );
       setItems(rows);
+      setCategories(
+        cats
+          .filter((c: any) => !isAdmissionPipelineFee("", c.name || ""))
+          .sort(
+            (a: any, b: any) =>
+              (a.display_order ?? 999) - (b.display_order ?? 999) ||
+              String(a.name).localeCompare(String(b.name))
+          )
+      );
     } catch (e) {
       console.error(e);
       toast.error("Could not load fee catalogue");
