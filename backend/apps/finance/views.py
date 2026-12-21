@@ -965,6 +965,12 @@ class FeeItemViewSet(viewsets.ModelViewSet):
             "1", "true", "yes",
         )
         result = ensure_fee_catalog(school, force=force)
+        try:
+            from apps.finance.fee_catalog import strip_admission_pipeline_from_structures
+            stripped = strip_admission_pipeline_from_structures(school)
+            result["admission_lines_stripped"] = stripped.get("lines_removed", 0)
+        except Exception:
+            pass
         want_dedupe = str(
             request.query_params.get("dedupe") or request.data.get("dedupe") or ""
         ).lower() in ("1", "true", "yes")

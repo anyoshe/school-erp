@@ -615,3 +615,44 @@ def deactivate_admission_pipeline_catalogue(school) -> int:
                 item.save(update_fields=["is_active"])
                 n += 1
     return n
+
+
+def strip_admission_pipeline_from_structures(school=None) -> dict:
+    """
+    Remove Interview / Admission-registration lines from fee structures.
+    Those charges belong in admission settings, not term structures.
+    """
+    from apps.finance.models import FeeStructureItem, FeeStructure
+
+    qs = FeeStructureItem.objects.select_related("item", "item__category", "structure")
+    if school is not None:
+        qs = qs.filter(structure__school=school)
+
+    removed = 0
+    structures_touched = set()
+    details = []
+    for line in list(qs):
+        item = line.item
+        cat = getattr(item, "category", None)
+        if not is_admission_pipeline_fee(
+            getattr(item, "name", ""),
+            getattr(cat, "name", None),
+        ):
+            continue
+        structures_touched.add(str(line.structure_id))
+        details.append(
+            {
+                "structure_id": str(line.structure_id),
+                "structure": getattr(line.structure, "name", ""),
+                "item": getattr(item, "name", ""),
+                "amount": str(line.amount),
+            }
+        )
+        line.delete()
+        removed += 1
+
+    return {
+        "lines_removed": removed,
+        "structures_touched": len(structures_touched),
+        "details": details[:50],
+    }
