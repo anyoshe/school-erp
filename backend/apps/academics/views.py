@@ -359,24 +359,53 @@ class GradeLevelViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="set-educational-section")
     def set_educational_section(self, request, pk=None):
         """Assign exactly one educational section to this grade; deactivate others."""
+        from django.db import transaction
         from .models import Section
-        from .serializers import SectionSerializer
 
         grade = self.get_object()
-        name = (request.data.get("name") or "").strip()
+        name = (request.data.get("name") or request.data.get("section") or "").strip()
         if not name:
-            return Response({"name": ["Select an educational section."]}, status=400)
+            return Response(
+                {"name": ["Select an educational section."], "detail": "Select an educational section."},
+                status=400,
+            )
 
-        Section.objects.filter(grade_level=grade, is_active=True).update(is_active=False)
-        sec, _ = Section.objects.get_or_create(
-            grade_level=grade,
-            name=name,
-            defaults={"is_active": True, "description": "Educational stage"},
+        try:
+            with transaction.atomic():
+                Section.objects.filter(grade_level=grade, is_active=True).exclude(
+                    name=name
+                ).update(is_active=False)
+                sec = Section.objects.filter(grade_level=grade, name=name).first()
+                if sec is None:
+                    sec = Section.objects.create(
+                        grade_level=grade,
+                        name=name,
+                        description="Educational stage",
+                        is_active=True,
+                    )
+                else:
+                    if not sec.is_active:
+                        sec.is_active = True
+                        sec.save(update_fields=["is_active"])
+                # Ensure no other active remains
+                Section.objects.filter(grade_level=grade, is_active=True).exclude(
+                    pk=sec.pk
+                ).update(is_active=False)
+        except Exception as exc:
+            return Response(
+                {"detail": f"Could not set section: {exc}"},
+                status=400,
+            )
+
+        return Response(
+            {
+                "id": sec.id,
+                "name": sec.name,
+                "grade_level": grade.id,
+                "is_active": sec.is_active,
+                "detail": f"{grade.name} set to {sec.name}",
+            }
         )
-        if not sec.is_active:
-            sec.is_active = True
-            sec.save(update_fields=["is_active"])
-        return Response(SectionSerializer(sec, context={"request": request}).data)
 
     @action(detail=True, methods=["post"], url_path="ensure-sections")
     def ensure_sections(self, request, pk=None):

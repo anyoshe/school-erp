@@ -307,7 +307,15 @@ export default function StudentFormDialog({
     api
       .get("/academics/sections/", { params: { grade_level: selectedClass } })
       .then(({ data }) => {
-        if (!cancelled) setSections(asList(data).filter((section) => section.is_active !== false));
+        if (cancelled) return;
+        const list = asList(data).filter((section) => section.is_active !== false);
+        setSections(list);
+        // Preload: auto-select the grade's active educational section
+        if (!isEdit && list.length === 1) {
+          form.setValue("section", String(list[0].id));
+        } else if (!isEdit && list.length > 1 && !form.getValues("section")) {
+          form.setValue("section", String(list[0].id));
+        }
       })
       .catch((error) => {
         if (!cancelled) {
@@ -320,7 +328,12 @@ export default function StudentFormDialog({
       });
     api.get("/academics/streams/", { params: { grade_level: selectedClass } })
       .then(({ data }) => {
-        if (!cancelled) setStreams(asList(data).filter((stream) => stream.is_active !== false));
+        if (cancelled) return;
+        const list = asList(data).filter((stream) => stream.is_active !== false);
+        setStreams(list);
+        if (!isEdit && list.length === 1) {
+          form.setValue("stream", String(list[0].id));
+        }
       })
       .catch(() => { if (!cancelled) setStreams([]); })
       .finally(() => { if (!cancelled) setStreamsLoading(false); });

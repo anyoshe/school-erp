@@ -508,7 +508,13 @@ export default function EnrollmentWizardModal({
     }).then(({ data }) => {
       if (cancelled) return;
       const list = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : Array.isArray(data?.data) ? data.data : [];
-      setSections(list.filter((section: any) => section.is_active !== false));
+      const active = list.filter((section: any) => section.is_active !== false);
+      setSections(active);
+      if (active.length >= 1) {
+        setFormData((prev: any) =>
+          prev.section ? prev : { ...prev, section: String(active[0].id) }
+        );
+      }
     }).catch(() => {
       if (!cancelled) {
         setSections([]);
@@ -520,7 +526,13 @@ export default function EnrollmentWizardModal({
     api.get("/academics/streams/", { params: { grade_level: gradeId }, headers }).then(({ data }) => {
       if (cancelled) return;
       const list = Array.isArray(data) ? data : Array.isArray(data?.results) ? data.results : Array.isArray(data?.data) ? data.data : [];
-      setStreams(list.filter((stream: any) => stream.is_active !== false));
+      const active = list.filter((stream: any) => stream.is_active !== false);
+      setStreams(active);
+      if (active.length === 1) {
+        setFormData((prev: any) =>
+          prev.stream ? prev : { ...prev, stream: String(active[0].id) }
+        );
+      }
     }).catch(() => {
       if (!cancelled) setStreams([]);
     }).finally(() => {

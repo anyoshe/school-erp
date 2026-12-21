@@ -149,12 +149,16 @@ export function ClassesPanel({
       setSectionFor(null);
       onRefresh();
     },
-    onError: (err: any) =>
-      toast.error(
-        err?.response?.data?.name?.[0] ||
-          err?.response?.data?.detail ||
-          "Could not set section"
-      ),
+    onError: (err: any) => {
+      const d = err?.response?.data;
+      const msg =
+        (typeof d?.detail === "string" && d.detail) ||
+        d?.name?.[0] ||
+        d?.grade_level?.[0] ||
+        err?.message ||
+        "Could not set section for this grade";
+      toast.error(String(msg));
+    },
   });
 
   const streamMut = useMutation({
