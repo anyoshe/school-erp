@@ -32,7 +32,7 @@ const formSchema = z.object({
   primary_guardian_phone: z.string().min(9, "Valid phone number required"),
   primary_guardian_email: z.string().email("Invalid email").optional(),
   primary_guardian_relationship: z.string().min(1, "Relationship is required"),
-  primary_guardian_id_number: z.string().optional(),
+  primary_guardian_id_number: z.string().min(1, "Guardian ID / national ID is required"),
   address: z.string().optional(),
   region: z.string().optional(),           // generalized (county/state/province)
   district: z.string().optional(),         // generalized (sub-county/district)
@@ -462,8 +462,11 @@ export default function ApplicationForm({
               </div>
 
               <div>
-                <Label>ID / Passport Number</Label>
+                <Label>ID / Passport Number *</Label>
                 <Controller name="primary_guardian_id_number" control={control} render={({ field }) => <Input {...field} />} />
+                {errors.primary_guardian_id_number && (
+                  <p className="text-red-500 text-sm mt-1">{errors.primary_guardian_id_number.message}</p>
+                )}
               </div>
 
               <div className="md:col-span-3 mt-6">

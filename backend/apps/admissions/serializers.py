@@ -275,7 +275,7 @@ class ApplicationCreateUpdateSerializer(serializers.ModelSerializer):
         'emergency_contact_name':    {'required': False, 'allow_blank': True},
         'emergency_contact_phone':   {'required': False, 'allow_blank': True},
         'emergency_relationship':    {'required': False, 'allow_blank': True},
-        'primary_guardian_id_number': {'required': False, 'allow_blank': True},
+        'primary_guardian_id_number': {'required': False, 'allow_blank': True},  # enforced on submit via validate()
         'notes':                {'required': False, 'allow_blank': True},
         'school':               {'required': False},  # set by perform_create/update from tenant
     }
@@ -296,6 +296,7 @@ class ApplicationCreateUpdateSerializer(serializers.ModelSerializer):
                 "class_applied",
                 "primary_guardian_name",
                 "primary_guardian_phone",
+                "primary_guardian_id_number",
             ]
             missing = []
             for field in required:

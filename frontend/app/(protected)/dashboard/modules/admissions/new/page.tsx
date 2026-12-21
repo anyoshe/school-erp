@@ -727,8 +727,23 @@ function NewApplicationPageInner() {
                     <Controller name="primary_guardian_email" control={control} render={({ field }) => <Input type="email" {...field} />} />
                   </div>
                   <div>
-                    <Label>ID / Passport Number</Label>
-                    <Controller name="primary_guardian_id_number" control={control} render={({ field }) => <Input {...field} />} />
+                    <Label>ID / Passport Number *</Label>
+                    <Controller
+                      name="primary_guardian_id_number"
+                      control={control}
+                      render={({ field }) => (
+                        <Input
+                          {...field}
+                          className={fieldErrorClass(!!errors.primary_guardian_id_number)}
+                          aria-invalid={!!errors.primary_guardian_id_number}
+                        />
+                      )}
+                    />
+                    {errors.primary_guardian_id_number && (
+                      <p data-field-error="true" className="text-red-500 text-sm mt-1 font-medium">
+                        {errors.primary_guardian_id_number.message}
+                      </p>
+                    )}
                   </div>
                   <div className="md:col-span-2">
                     <Label>Address</Label>
