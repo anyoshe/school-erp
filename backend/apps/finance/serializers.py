@@ -351,12 +351,18 @@ class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         school = _selected_school_for_serializer(self)
         structure_school = attrs.get("school", getattr(self.instance, "school", school))
-        if structure_school != school:
-            raise serializers.ValidationError(
-                {"school": "School must match the selected school."}
-            )
+        if structure_school is not None and school is not None:
+            sid = getattr(structure_school, "id", structure_school)
+            if str(sid) != str(getattr(school, "id", school)):
+                raise serializers.ValidationError(
+                    {"school": "School must match the selected school."}
+                )
         items_data = attrs.get("structure_items", [])
-        item_ids = [item_data["item"] for item_data in items_data]
+
+        def _pk(value):
+            return getattr(value, "pk", value)
+
+        item_ids = [_pk(item_data["item"]) for item_data in items_data]
         if len(item_ids) != len(set(item_ids)):
             raise serializers.ValidationError(
                 {"structure_items": "Each fee item may only be added once."}
@@ -367,7 +373,7 @@ class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
                 for item in FeeItem.objects.filter(pk__in=item_ids).select_related("category")
             }
             for item_data in items_data:
-                item = items_by_id.get(item_data["item"])
+                item = items_by_id.get(_pk(item_data["item"]))
                 if item is None:
                     raise serializers.ValidationError(
                         {"structure_items": "A selected fee item no longer exists."}
@@ -415,12 +421,24 @@ class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
         - structure_items: if provided (including []), replace lines; if omitted, keep existing.
         - available_optional_items: same rule.
         """
+        from django.db import IntegrityError
+
         items_data = validated_data.pop("structure_items", None)
         optional_items = validated_data.pop("available_optional_items", None)
 
-        for attr, value in validated_data.items():
-            setattr(instance, attr, value)
-        instance.save()
+        try:
+            for attr, value in validated_data.items():
+                setattr(instance, attr, value)
+            instance.save()
+        except IntegrityError:
+            raise serializers.ValidationError(
+                {
+                    "detail": (
+                        "A fee structure already exists for this grade, period, and academic year. "
+                        "Change the period name or edit that existing structure."
+                    )
+                }
+            )
 
         if items_data is not None:
             instance.structure_items.all().delete()
@@ -431,7 +449,6 @@ class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
 
         if optional_items is not None:
             instance.available_optional_items.set(optional_items)
-
         return instance
 
     def _save_items(self, structure, items_data):
