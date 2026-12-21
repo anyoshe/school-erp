@@ -472,7 +472,11 @@ export default function StudentFormDialog({
       }
 
       if (!isEdit) {
-        if (values.fee_structure_id) payload.fee_structure_id = values.fee_structure_id;
+        if (values.fee_structure_id) {
+          const fsId = values.fee_structure_id.trim();
+          // FeeStructure primary key is integer in backend
+          payload.fee_structure_id = /^\d+$/.test(fsId) ? Number(fsId) : fsId;
+        }
         payload.amount_paid = String(values.amount_paid || "0").replace(/,/g, "") || "0";
       }
 

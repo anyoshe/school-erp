@@ -357,7 +357,8 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
     # Prevent clash: model.academic_year is FK; intake sends structure year as string
     academic_year = serializers.CharField(required=False, allow_blank=True, write_only=True)
     term = serializers.CharField(required=False, allow_blank=True, write_only=True)
-    fee_structure_id = serializers.UUIDField(required=False, allow_null=True, write_only=True)
+    # FeeStructure uses integer PK (not UUID)
+    fee_structure_id = serializers.IntegerField(required=False, allow_null=True, write_only=True)
     amount_paid = serializers.CharField(required=False, allow_blank=True, write_only=True)
     primary_guardian_name = serializers.CharField(required=False, allow_blank=True, write_only=True)
     primary_guardian_phone = serializers.CharField(required=False, allow_blank=True, write_only=True)
