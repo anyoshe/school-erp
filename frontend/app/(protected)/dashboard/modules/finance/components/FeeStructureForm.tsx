@@ -213,14 +213,32 @@ export default function FeeStructureForm({
 
       const lines = data.structure_items || data.items || [];
       setItems((prev) => {
-        const byId = new Map(prev.map((r) => [r.id, { ...r }]));
+        const byId = new Map(prev.map((r) => [String(r.id), { ...r }]));
         for (const line of lines) {
-          const itemId = String(line.item?.id ?? line.item_id ?? line.item);
-          const row = byId.get(itemId);
-          if (row) {
-            row.selected = true;
-            row.amount = String(line.amount ?? "");
-            row.is_optional = !!line.is_optional;
+          const rawItem = line.item?.id ?? line.item_id ?? line.item;
+          const itemId = String(rawItem ?? "");
+          if (!itemId || itemId === "undefined" || itemId === "null") continue;
+          const amount = line.amount != null ? String(line.amount) : "";
+          const optional = !!line.is_optional;
+          const existing = byId.get(itemId);
+          if (existing) {
+            existing.selected = true;
+            existing.amount = amount;
+            existing.is_optional = optional;
+          } else {
+            // Line item not in catalogue list — still show so edit can save
+            byId.set(itemId, {
+              id: itemId,
+              name: line.item_name || line.item?.name || "Fee item",
+              category_id: String(
+                line.category_id ?? line.item?.category_id ?? line.item?.category ?? ""
+              ),
+              category_name: line.category_name || line.item?.category?.name || "Fees",
+              is_optional_default: optional,
+              selected: true,
+              amount,
+              is_optional: optional,
+            });
           }
         }
         return Array.from(byId.values());
@@ -383,12 +401,15 @@ export default function FeeStructureForm({
       billing_period_type: formData.billing_period_type,
       period_name: formData.period_name,
       is_active: formData.is_active,
-      school: currentSchool?.id,
       structure_items: lines.map((i) => ({
         item: i.id,
-        amount: i.amount,
+        amount: String(i.amount).replace(/,/g, ""),
       })),
     };
+    // school is taken from X-School-ID on the server; include only on create
+    if (!structureId && currentSchool?.id) {
+      payload.school = currentSchool.id;
+    }
 
     setSaving(true);
     try {
@@ -403,11 +424,15 @@ export default function FeeStructureForm({
       onSuccess?.();
     } catch (e: any) {
       const d = e?.response?.data;
-      const msg =
-        (typeof d?.detail === "string" && d.detail) ||
-        d?.structure_items?.[0] ||
-        d?.name?.[0] ||
-        "Could not save fee structure";
+      let msg = "Could not save fee structure";
+      if (d && typeof d === "object") {
+        const parts: string[] = [];
+        for (const [k, v] of Object.entries(d)) {
+          if (typeof v === "string") parts.push(v);
+          else if (Array.isArray(v)) parts.push(`${k}: ${v.join(", ")}`);
+        }
+        if (parts.length) msg = parts.slice(0, 4).join(" · ");
+      }
       toast.error(String(msg));
     } finally {
       setSaving(false);
