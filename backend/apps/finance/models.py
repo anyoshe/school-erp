@@ -99,11 +99,10 @@ class FeeStructure(models.Model):
 
     is_active = models.BooleanField(default=True)
     available_optional_items = models.ManyToManyField(
-        FeeItem, 
-        blank=True, 
+        FeeItem,
+        blank=True,
         related_name="available_in_structures",
-        limit_choices_to={'is_optional': True},
-        help_text="Optional items that can be added to this structure during enrollment"
+        help_text="Optional items that can be added to this structure during enrollment",
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -148,6 +147,9 @@ class FeeStructure(models.Model):
             return False
         if getattr(item, "is_optional", False):
             return True
+        line = self.structure_items.filter(item_id=getattr(item, "pk", item)).first()
+        if line is not None and bool(getattr(line, "is_optional", False)):
+            return True
         return self.available_optional_items.filter(pk=item.pk).exists()
 
 
@@ -168,6 +170,10 @@ class FeeStructureItem(models.Model):
     )
 
     amount = models.DecimalField(max_digits=12, decimal_places=2)
+    is_optional = models.BooleanField(
+        default=False,
+        help_text="If true, this line is optional on this structure (parent can opt in).",
+    )
 
     class Meta:
         unique_together = ["structure", "item"]

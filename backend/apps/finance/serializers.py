@@ -138,7 +138,15 @@ class FeeStructureItemLiteSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = FeeStructureItem
-        fields = ["id", "item", "item_name", "category_id", "category_name", "amount", "is_optional"]
+        fields = [
+            "id",
+            "item",
+            "item_name",
+            "category_id",
+            "category_name",
+            "amount",
+            "is_optional",
+        ]
 
     def get_item_name(self, obj):
         try:
@@ -160,8 +168,13 @@ class FeeStructureItemLiteSerializer(serializers.ModelSerializer):
 
     def get_is_optional(self, obj):
         try:
+            # 1) Per-structure line flag (source of truth for structure form)
+            if bool(getattr(obj, "is_optional", False)):
+                return True
+            # 2) Global catalogue optional
             if bool(getattr(obj.item, "is_optional", False)):
                 return True
+            # 3) Legacy M2M on structure
             structure = self.context.get("fee_structure") or getattr(
                 obj, "structure", None
             )
@@ -486,6 +499,7 @@ class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
                     structure=structure,
                     item_id=item_datum["item"],
                     amount=item_datum["amount"],
+                    is_optional=bool(item_datum.get("is_optional", False)),
                 )
                 for item_datum in items_data
             ]
