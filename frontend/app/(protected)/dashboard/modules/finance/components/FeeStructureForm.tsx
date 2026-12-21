@@ -402,8 +402,9 @@ export default function FeeStructureForm({
       period_name: formData.period_name,
       is_active: formData.is_active,
       structure_items: lines.map((i) => ({
-        item: i.id,
+        item: Number.isFinite(Number(i.id)) ? Number(i.id) : i.id,
         amount: String(i.amount).replace(/,/g, ""),
+        is_optional: !!i.is_optional,
       })),
     };
     // school is taken from X-School-ID on the server; include only on create

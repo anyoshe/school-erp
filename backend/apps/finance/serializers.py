@@ -296,11 +296,13 @@ class FeeStructureItemWriteSerializer(serializers.Serializer):
     """Minimal write shape for structure lines — avoids nested read-only fields."""
     item = serializers.IntegerField(min_value=1)
     amount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0)
+    is_optional = serializers.BooleanField(required=False, default=False)
 
     def to_representation(self, instance):
         return {
             "item": instance.item_id,
             "amount": self.fields["amount"].to_representation(instance.amount),
+            "is_optional": False,
         }
 
 
@@ -409,8 +411,8 @@ class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
             )
 
         self._save_items(structure, items_data)
-        if optional_items:
-            structure.available_optional_items.set(optional_items)
+        optional_ids = self._optional_ids_from_items(items_data, optional_items)
+        structure.available_optional_items.set(optional_ids)
         return structure
 
     @transaction.atomic
@@ -446,10 +448,36 @@ class FeeStructureCreateUpdateSerializer(serializers.ModelSerializer):
                 self._save_items(instance, items_data)
             if hasattr(instance, "_prefetched_objects_cache"):
                 instance._prefetched_objects_cache.pop("structure_items", None)
-
-        if optional_items is not None:
+            # Optional flags ride on structure_items[].is_optional
+            optional_ids = self._optional_ids_from_items(items_data, optional_items)
+            instance.available_optional_items.set(optional_ids)
+        elif optional_items is not None:
             instance.available_optional_items.set(optional_items)
         return instance
+
+    def _optional_ids_from_items(self, items_data, optional_items=None):
+        """
+        Build available_optional_items from structure line flags.
+        FeeItem.is_optional remains global; structure M2M is per-structure optional.
+        """
+        ids = []
+        seen = set()
+        for row in items_data or []:
+            if not row.get("is_optional"):
+                continue
+            pk = row.get("item")
+            pk = getattr(pk, "pk", pk)
+            if pk is None or pk in seen:
+                continue
+            seen.add(pk)
+            ids.append(pk)
+        if optional_items:
+            for item in optional_items:
+                pk = getattr(item, "pk", item)
+                if pk not in seen:
+                    seen.add(pk)
+                    ids.append(pk)
+        return ids
 
     def _save_items(self, structure, items_data):
         FeeStructureItem.objects.bulk_create(
