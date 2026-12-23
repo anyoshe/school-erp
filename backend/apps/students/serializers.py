@@ -603,6 +603,18 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
             from apps.school.models import generate_unique_admission_number
             validated_data["admission_number"] = generate_unique_admission_number(school)
 
+        from apps.students.duplicate_guard import assert_no_duplicate_student
+        assert_no_duplicate_student(
+            school=school,
+            learner_id=validated_data.get("learner_id") or raw.get("learner_id"),
+            birth_certificate_number=validated_data.get("birth_certificate_number")
+            or raw.get("birth_certificate_number"),
+            first_name=validated_data.get("first_name") or raw.get("first_name"),
+            last_name=validated_data.get("last_name") or raw.get("last_name"),
+            date_of_birth=validated_data.get("date_of_birth") or raw.get("date_of_birth"),
+            as_drf=True,
+        )
+
         # Strip non-model extras while retaining the validated fee structure.
         for k in (
             "amount_paid",
@@ -772,6 +784,20 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
 
     def update(self, instance, validated_data):
         validated_data = self._clean_fk_blanks(validated_data)
+
+        from apps.students.duplicate_guard import assert_no_duplicate_student
+        assert_no_duplicate_student(
+            school=validated_data.get("school") or instance.school,
+            learner_id=validated_data.get("learner_id", instance.learner_id),
+            birth_certificate_number=validated_data.get(
+                "birth_certificate_number", instance.birth_certificate_number
+            ),
+            first_name=validated_data.get("first_name", instance.first_name),
+            last_name=validated_data.get("last_name", instance.last_name),
+            date_of_birth=validated_data.get("date_of_birth", instance.date_of_birth),
+            exclude_student_id=instance.pk,
+            as_drf=True,
+        )
 
         # Prefer validated_data; also accept raw request for guardian fields
         # (ensures write_only extras always reach the update path)

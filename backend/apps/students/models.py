@@ -214,6 +214,18 @@ class Student(models.Model):
             models.Index(fields=['school', 'status']),
             models.Index(fields=['school', 'current_class']),
         ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['school', 'learner_id'],
+                condition=~models.Q(learner_id=''),
+                name='uniq_student_school_learner_id_nonempty',
+            ),
+            models.UniqueConstraint(
+                fields=['school', 'birth_certificate_number'],
+                condition=~models.Q(birth_certificate_number=''),
+                name='uniq_student_school_birth_cert_nonempty',
+            ),
+        ]
 
     def __str__(self):
         return f"{self.first_name} {self.last_name} ({self.admission_number})"

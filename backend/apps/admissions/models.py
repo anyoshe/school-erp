@@ -334,6 +334,21 @@ class Application(models.Model):
         except Exception:
             pass
 
+        from apps.students.duplicate_guard import assert_no_duplicate_student
+        assert_no_duplicate_student(
+            school=self.school,
+            learner_id=_w("learner_id", self.learner_id),
+            birth_certificate_number=(
+                wd.get("birth_certificate_number")
+                or getattr(self, "birth_certificate_number", "")
+                or ""
+            ),
+            first_name=_w("first_name", self.first_name),
+            last_name=_w("last_name", self.last_name),
+            date_of_birth=dob,
+            as_drf=False,
+        )
+
         student = Student.objects.create(
             school=self.school,
             admission_number=self.admission_number,
