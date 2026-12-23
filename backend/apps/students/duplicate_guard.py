@@ -22,13 +22,31 @@ from rest_framework import serializers
 
 ACTIVE_LIKE = ("ACTIVE", "PENDING_CLEARANCE")
 
+PLACEHOLDER_IDS = {
+    "notprovided",
+    "notavailable",
+    "n/a",
+    "na",
+    "none",
+    "null",
+    "nil",
+    "-",
+    "--",
+    ".",
+    "unknown",
+    "tbd",
+}
+
 
 def _norm_text(value: Any) -> str:
     return " ".join(str(value or "").strip().split()).casefold()
 
 
 def _norm_id(value: Any) -> str:
-    return "".join(str(value or "").strip().split()).casefold()
+    compact = "".join(str(value or "").strip().split()).casefold()
+    if not compact or compact in PLACEHOLDER_IDS:
+        return ""
+    return compact
 
 
 def _as_date(value: Any) -> Optional[date]:
