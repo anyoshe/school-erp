@@ -588,7 +588,7 @@ export default function StudentFormDialog({
                         ["last_name", "Last name", undefined, true],
                         ["preferred_name", "Preferred name"],
                         ["date_of_birth", "Date of birth", "date", true],
-                        ["learner_id", "Learner ID / UPI"],
+                        ["learner_id", "Learner ID / UPI (optional — auto if empty)"],
                         ["birth_certificate_number", "Birth certificate no.", undefined, true],
                         ["nationality", "Nationality", undefined, !isEdit],
                       ] as [keyof StudentFormValues, string, string?, boolean?][]

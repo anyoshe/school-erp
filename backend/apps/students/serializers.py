@@ -603,10 +603,23 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
             from apps.school.models import generate_unique_admission_number
             validated_data["admission_number"] = generate_unique_admission_number(school)
 
+        lid = (validated_data.get("learner_id") or raw.get("learner_id") or "").strip()
+        if not lid:
+            from apps.school.models import generate_unique_learner_id
+            year = None
+            fs = validated_data.get("fee_structure")
+            if fs is not None and getattr(fs, "academic_year", None):
+                try:
+                    year = int(str(fs.academic_year)[:4])
+                except Exception:
+                    year = None
+            lid = generate_unique_learner_id(school, year=year)
+        validated_data["learner_id"] = lid
+
         from apps.students.duplicate_guard import assert_no_duplicate_student
         assert_no_duplicate_student(
             school=school,
-            learner_id=validated_data.get("learner_id") or raw.get("learner_id"),
+            learner_id=validated_data.get("learner_id"),
             birth_certificate_number=validated_data.get("birth_certificate_number")
             or raw.get("birth_certificate_number"),
             first_name=validated_data.get("first_name") or raw.get("first_name"),

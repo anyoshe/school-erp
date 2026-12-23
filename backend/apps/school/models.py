@@ -548,3 +548,74 @@ def generate_unique_admission_number(school):
                 continue
             return candidate
 
+
+def school_identity_prefix(school) -> str:
+    """School code for generated learner IDs: admission_prefix → short_name → name initials."""
+    import re as _re
+    prefix = (getattr(school, "admission_prefix", None) or "").strip()
+    if prefix:
+        return _re.sub(r"[^A-Za-z0-9]", "", prefix).upper()[:12] or "SCH"
+    short = (getattr(school, "short_name", None) or "").strip()
+    if short:
+        cleaned = _re.sub(r"[^A-Za-z0-9]", "", short).upper()[:12]
+        if cleaned:
+            return cleaned
+    words = _re.findall(r"[A-Za-z0-9]+", getattr(school, "name", None) or "")
+    if words:
+        initials = "".join(w[0] for w in words[:5]).upper()
+        if initials:
+            return initials
+    return "SCH"
+
+
+def generate_unique_learner_id(school, year=None) -> str:
+    """
+    Internal learner ID when official NEMIS/learner ID is not yet known.
+
+    Format: {SCHOOL}-{YEAR}-{SEQ} e.g. EPS-2026-0001
+    Editable later when the real number is available.
+    Unique per school among non-blank Student.learner_id values.
+    """
+    import re as _re
+    from apps.students.models import Student
+
+    if school is None:
+        raise ValidationError("School is required to generate a learner ID.")
+
+    prefix = school_identity_prefix(school)
+    current_year = int(year) if year else timezone.now().year
+    padding = 4
+    pattern_prefix = f"{prefix}-{current_year}-"
+
+    with transaction.atomic():
+        School.objects.select_for_update().filter(pk=school.pk).first()
+
+        existing = list(
+            Student.objects.filter(school=school)
+            .exclude(learner_id="")
+            .values_list("learner_id", flat=True)
+        )
+        existing_set = {str(x).strip() for x in existing if x}
+
+        max_seq = 0
+        for num in existing_set:
+            n = str(num).strip()
+            if not n.upper().startswith(pattern_prefix.upper()):
+                # also accept PREFIXYEARSEQ without hyphens consistency check via trailing digits for same year prefix
+                continue
+            m = _re.search(r"(\d+)$", n)
+            if m:
+                try:
+                    max_seq = max(max_seq, int(m.group(1)))
+                except ValueError:
+                    pass
+
+        next_seq = max_seq
+        while True:
+            next_seq += 1
+            candidate = f"{prefix}-{current_year}-{next_seq:0{padding}d}"
+            if candidate in existing_set:
+                continue
+            if Student.objects.filter(school=school, learner_id=candidate).exists():
+                continue
+            return candidate

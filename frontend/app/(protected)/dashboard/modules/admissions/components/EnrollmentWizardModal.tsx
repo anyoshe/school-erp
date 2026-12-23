@@ -1234,7 +1234,7 @@ export default function EnrollmentWizardModal({
                 { label: "Gender *", key: "gender" },
                 { label: "Date of Birth *", key: "date_of_birth", type: "date" },
                 { label: "Nationality *", key: "nationality" },
-                { label: "Learner ID / UPI", key: "learner_id" },
+                { label: "Learner ID / UPI (optional — auto if empty)", key: "learner_id" },
                 { label: "Birth Certificate Number *", key: "birth_certificate_number" },
                 { label: "Passport Number (non-Citizen)", key: "passport_number" },
               ].map(({ label, key, type = "text" }) => (

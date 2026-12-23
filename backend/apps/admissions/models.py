@@ -334,10 +334,27 @@ class Application(models.Model):
         except Exception:
             pass
 
+        from apps.school.models import generate_unique_learner_id
         from apps.students.duplicate_guard import assert_no_duplicate_student
+
+        learner_id_val = str(_w("learner_id", self.learner_id) or "").strip()
+        if not learner_id_val:
+            year = None
+            try:
+                year_raw = str(
+                    wd.get("enrollment_academic_year")
+                    or self.enrollment_academic_year
+                    or ""
+                ).strip()
+                if year_raw:
+                    year = int(year_raw[:4])
+            except Exception:
+                year = None
+            learner_id_val = generate_unique_learner_id(self.school, year=year)
+
         assert_no_duplicate_student(
             school=self.school,
-            learner_id=_w("learner_id", self.learner_id),
+            learner_id=learner_id_val,
             birth_certificate_number=(
                 wd.get("birth_certificate_number")
                 or getattr(self, "birth_certificate_number", "")
@@ -353,7 +370,7 @@ class Application(models.Model):
             school=self.school,
             admission_number=self.admission_number,
 
-            learner_id=_w("learner_id", self.learner_id),
+            learner_id=learner_id_val,
             entry_exam_id=self.entry_exam_id,
             entry_exam_year=self.entry_exam_year,
             first_name=_w("first_name", self.first_name),
