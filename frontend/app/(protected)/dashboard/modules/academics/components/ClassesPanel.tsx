@@ -94,6 +94,7 @@ export function ClassesPanel({
   });
   const [secName, setSecName] = useState("Lower Primary");
   const [streamName, setStreamName] = useState("");
+  const [streamCapacity, setStreamCapacity] = useState("40");
   const [register, setRegister] = useState<{
     grade: GradeLevel;
     sectionId?: number | null;
@@ -162,11 +163,17 @@ export function ClassesPanel({
   });
 
   const streamMut = useMutation({
-    mutationFn: () => createStream({ grade_level: streamFor!.id, name: streamName.trim() }),
+    mutationFn: () =>
+      createStream({
+        grade_level: streamFor!.id,
+        name: streamName.trim(),
+        capacity: streamCapacity.trim() ? Number(streamCapacity) : undefined,
+      }),
     onSuccess: () => {
       toast.success("Stream added");
       setStreamFor(null);
       setStreamName("");
+      setStreamCapacity("40");
       onRefresh();
     },
     onError: () => toast.error("Could not add stream"),
@@ -222,7 +229,7 @@ export function ClassesPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap justify-between items-center gap-2">
         <p className="text-textMuted text-sm">
-          Grades and sections are where learners sit. Open a register to see who is enrolled.
+          Grades, educational sections & streamss are where learners sit. Open a register to see who is enrolled.
         </p>
         <Button className="bg-primary hover:bg-primary-700" onClick={() => setOpen(true)} disabled={!curricula.length}>
           <Plus className="h-4 w-4 mr-2" /> Grade level
@@ -263,7 +270,7 @@ export function ClassesPanel({
                   <div className="flex flex-wrap gap-1.5">
                     {sections.length === 0 ? (
                         <span className="text-xs text-amber-800 bg-amber-50 border border-amber-100 px-2 py-0.5 rounded-full">
-                        No educational section yet — use Choose section
+                        No educational section yet — use Set educational section
                       </span>
                     ) : (
                       sections.slice(0, 1).map((s) => (
@@ -311,15 +318,20 @@ export function ClassesPanel({
                     <Button size="sm" variant="outline" onClick={() => openRegister(g, null, null)}>
                       Class register
                     </Button>
-                    {sections.length === 0 ? <Button size="sm" variant="outline" onClick={() => { setSectionFor(g); setSecName(suggestSection(g)); }}><Plus className="h-3.5 w-3.5 mr-1" /> Set section</Button> : null}
+                    {sections.length === 0 ? <Button size="sm" variant="outline" onClick={() => { setSectionFor(g); setSecName(suggestSection(g)); }}><Plus className="h-3.5 w-3.5 mr-1" /> Set educational section</Button> : null}
                     <Button size="sm" variant="outline" onClick={() => setStreamFor(g)}>
                       <Plus className="h-3.5 w-3.5 mr-1" /> Stream
                     </Button>
-                    <Button size="sm" variant="ghost" className="text-primary" onClick={() => { setSectionFor(g); setSecName(suggestSection(g)); }}>{sections.length ? "Change section" : "Choose section"}</Button>
+                    <Button size="sm" variant="ghost" className="text-primary" onClick={() => { setSectionFor(g); setSecName(suggestSection(g)); }}>{sections.length ? "Change educational section" : "Set educational section"}</Button>
                   </div>
                   <div className="flex flex-wrap gap-1.5 items-center text-xs">
                     <span className="font-medium text-muted-foreground">Streams:</span>
-                    {streams.length ? streams.map((stream) => <Badge key={stream.id} variant="outline">{stream.name}</Badge>) : <span className="text-muted-foreground">None configured</span>}
+                    {streams.length ? streams.map((stream: any) => (
+                      <Badge key={stream.id} variant="outline">
+                        {stream.name}
+                        {stream.capacity != null ? ` · ${stream.student_count ?? 0}/${stream.capacity}` : (stream.student_count != null ? ` · ${stream.student_count}` : "")}
+                      </Badge>
+                    )) : <span className="text-muted-foreground">None — add streams for class groups &amp; capacity</span>}
                   </div>
                 </CardContent>
               </Card>
@@ -367,21 +379,42 @@ export function ClassesPanel({
                   <option key={name} value={name}>{name}</option>
                 ))}
               </select>
-              <p className="text-xs text-muted-foreground mt-2">One section applies to the whole grade. Choosing another section replaces the current default.</p>
+              <p className="text-xs text-muted-foreground mt-2">
+                Example: set Grade 1, 2 and 3 each to &quot;Lower Primary&quot; so they share that educational stage.
+                Capacity is not set here — use streams for class size.
+              </p>
             </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setSectionFor(null)}>Cancel</Button>
-            <Button className="bg-primary" disabled={secMut.isPending || !secName.trim()} onClick={() => secMut.mutate()}>Set section</Button>
+            <Button className="bg-primary" disabled={secMut.isPending || !secName.trim()} onClick={() => secMut.mutate()}>Set educational section</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       <Dialog open={!!streamFor} onOpenChange={(v) => !v && setStreamFor(null)}>
         <DialogContent className="w-[calc(100%-1.25rem)] rounded-2xl sm:max-w-md">
-          <DialogHeader><DialogTitle>Stream for {streamFor?.name}</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Stream (class group) for {streamFor?.name}</DialogTitle>
+            <p className="text-sm text-muted-foreground">
+              Streams split one grade into classes (e.g. Grade 1 East &amp; West). Set capacity per stream (e.g. 40). Educational stages like Lower Primary are sections, not streams.
+            </p>
+          </DialogHeader>
           <div className="space-y-3 py-2">
-            <div><Label>Stream name</Label><Input value={streamName} onChange={(e) => setStreamName(e.target.value)} placeholder="Blue, A, 10A…" /></div>
+            <div>
+              <Label>Stream name</Label>
+              <Input value={streamName} onChange={(e) => setStreamName(e.target.value)} placeholder="A, Blue, East…" />
+            </div>
+            <div>
+              <Label>Capacity (max learners)</Label>
+              <Input
+                type="number"
+                min={1}
+                value={streamCapacity}
+                onChange={(e) => setStreamCapacity(e.target.value)}
+                placeholder="40"
+              />
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setStreamFor(null)}>Cancel</Button>

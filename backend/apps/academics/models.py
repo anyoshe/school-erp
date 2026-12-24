@@ -185,6 +185,10 @@ class GradeLevel(models.Model):
 # =========================================================
 
 class Stream(models.Model):
+    """
+    Class group within one grade (e.g. Grade 1 East / Blue / A).
+    Capacity applies here — not on educational sections.
+    """
 
     grade_level = models.ForeignKey(
         GradeLevel,
@@ -193,7 +197,8 @@ class Stream(models.Model):
     )
 
     name = models.CharField(
-        max_length=100
+        max_length=100,
+        help_text="Class group name within this grade, e.g. A, Blue, East",
     )
 
     description = models.TextField(
@@ -203,7 +208,7 @@ class Stream(models.Model):
     capacity = models.PositiveIntegerField(
         null=True,
         blank=True,
-        help_text="Maximum students allowed"
+        help_text="Maximum learners in this stream/class (e.g. 40)",
     )
 
     is_active = models.BooleanField(
@@ -230,6 +235,11 @@ class Stream(models.Model):
 # =========================================================
 
 class Section(models.Model):
+    """
+    Educational stage / band for a grade (e.g. Lower Primary, Junior School).
+    Same stage name may be set on several grades (Grade 1–3 → Lower Primary).
+    No capacity — use Stream for class size limits.
+    """
 
     grade_level = models.ForeignKey(
         GradeLevel,
@@ -238,7 +248,8 @@ class Section(models.Model):
     )
 
     name = models.CharField(
-        max_length=100
+        max_length=100,
+        help_text="Educational stage, e.g. Lower Primary, Senior School",
     )
 
     description = models.TextField(
@@ -248,14 +259,14 @@ class Section(models.Model):
         default=True
     )
 
-    # Class / form teacher (homeroom) — links HR staff into academics
+    # Stage coordinator (optional) — class teachers belong on streams
     class_teacher = models.ForeignKey(
         "staff.Staff",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="class_sections",
-        help_text="Homeroom / class teacher responsible for this section",
+        help_text="Optional stage coordinator (not class capacity). Class teachers use streams.",
     )
 
     class Meta:

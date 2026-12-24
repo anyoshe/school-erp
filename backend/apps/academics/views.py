@@ -409,24 +409,33 @@ class GradeLevelViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="ensure-sections")
     def ensure_sections(self, request, pk=None):
-        """Create default section A (or names in body) if missing."""
-        grade = self.get_object()
-        names = request.data.get("names") or ["A"]
-        if isinstance(names, str):
-            names = [n.strip() for n in names.split(",") if n.strip()]
-        created = []
-        for name in names:
-            sec, was = Section.objects.get_or_create(
-                grade_level=grade,
-                name=name,
-                defaults={"is_active": True},
-            )
-            if was:
-                created.append(sec.name)
-        return Response({
-            "created": created,
-            "sections": SectionSerializer(grade.sections.all(), many=True).data,
-        })
+        """
+        Legacy endpoint: ensure educational section stage for the grade.
+        Do not use this for A/B class groups — those are streams (use /streams/).
+        """
+        name = (
+            request.data.get("name")
+            or request.data.get("section")
+            or ""
+        )
+        names = request.data.get("names")
+        if not name and isinstance(names, list) and names:
+            name = names[0]
+        elif not name and isinstance(names, str):
+            name = names
+        if not str(name).strip():
+            name = "Lower Primary"
+        # Force name into body for set_educational_section
+        if hasattr(request.data, "_mutable"):
+            try:
+                request.data._mutable = True
+            except Exception:
+                pass
+        try:
+            request.data["name"] = str(name).strip()
+        except Exception:
+            pass
+        return self.set_educational_section(request, pk=pk)
 
     @action(detail=False, methods=['delete'], url_path='bulk-delete')
     @transaction.atomic

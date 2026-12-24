@@ -88,9 +88,19 @@ class SectionSerializer(serializers.ModelSerializer):
 
 
 class StreamSerializer(serializers.ModelSerializer):
+    student_count = serializers.SerializerMethodField()
+
     class Meta:
         model = Stream
-        fields = ['id', 'grade_level', 'name', 'capacity', 'is_active']
+        fields = ['id', 'grade_level', 'name', 'capacity', 'is_active', 'student_count']
+
+    def get_student_count(self, obj):
+        try:
+            return obj.students.exclude(
+                status__in=["TRANSFERRED", "WITHDRAWN", "GRADUATED", "EXPELLED"]
+            ).count()
+        except Exception:
+            return 0
 
 
 class GradeLevelLiteSerializer(serializers.ModelSerializer):

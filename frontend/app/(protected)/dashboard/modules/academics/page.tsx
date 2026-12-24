@@ -67,7 +67,8 @@ export default function AcademicsPage() {
     const checks = [
       { ok: curricula.length > 0, label: "Curriculum defined" },
       { ok: grades.length > 0, label: "Grade levels set" },
-      { ok: grades.some((g) => (g.sections?.length ?? 0) > 0), label: "Class sections created" },
+      { ok: grades.some((g) => (g.sections?.length ?? 0) > 0), label: "Educational sections set (e.g. Lower Primary)" },
+      { ok: grades.some((g) => (g.streams?.length ?? 0) > 0), label: "Streams configured for class groups (optional)" },
       { ok: years.length > 0, label: "Academic year exists" },
       { ok: !!years.find((y) => y.is_active), label: "Active year selected" },
       { ok: subjects.length > 0, label: "Subjects catalogued" },
