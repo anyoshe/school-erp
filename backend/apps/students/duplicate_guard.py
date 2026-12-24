@@ -24,6 +24,9 @@ ACTIVE_LIKE = ("ACTIVE", "PENDING_CLEARANCE")
 
 PLACEHOLDER_IDS = {
     "notprovided",
+    "notprovide",
+    "toprovide",
+    "tobeprovided",
     "notavailable",
     "n/a",
     "na",
@@ -35,6 +38,8 @@ PLACEHOLDER_IDS = {
     ".",
     "unknown",
     "tbd",
+    "pending",
+    "later",
 }
 
 
@@ -43,8 +48,14 @@ def _norm_text(value: Any) -> str:
 
 
 def _norm_id(value: Any) -> str:
-    compact = "".join(str(value or "").strip().split()).casefold()
-    if not compact or compact in PLACEHOLDER_IDS:
+    raw = str(value or "").strip()
+    if not raw:
+        return ""
+    compact = "".join(raw.split()).casefold()
+    if compact in PLACEHOLDER_IDS:
+        return ""
+    spaced = " ".join(raw.split()).casefold()
+    if "provid" in spaced:  # provide / provided / TO PROVIDE / NOT PROVIDE
         return ""
     return compact
 
