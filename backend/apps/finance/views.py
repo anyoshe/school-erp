@@ -966,6 +966,11 @@ class FeeItemViewSet(viewsets.ModelViewSet):
         )
         result = ensure_fee_catalog(school, force=force)
         try:
+            from apps.finance.fee_catalog import consolidate_fee_catalog_for_school
+            result["consolidated"] = consolidate_fee_catalog_for_school(school, dry_run=False)
+        except Exception as e:
+            result["consolidate_error"] = str(e)
+        try:
             from apps.finance.fee_catalog import strip_admission_pipeline_from_structures
             stripped = strip_admission_pipeline_from_structures(school)
             result["admission_lines_stripped"] = stripped.get("lines_removed", 0)

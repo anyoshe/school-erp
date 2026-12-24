@@ -178,6 +178,245 @@ def _norm(name: str) -> str:
     return " ".join((name or "").strip().lower().split())
 
 
+
+# Map legacy / alternate category labels → CORE_CATALOG names (case-insensitive key via _norm)
+CATEGORY_ALIASES: dict[str, str] = {
+    "books & textbooks": "Books & learning materials",
+    "books and textbooks": "Books & learning materials",
+    "textbooks": "Books & learning materials",
+    "uniforms & supplies": "Uniforms & kit",
+    "uniforms and supplies": "Uniforms & kit",
+    "boarding / accommodation": "Tuition Fees",
+    "boarding & accommodation": "Tuition Fees",
+    "boarding": "Tuition Fees",
+    "transport / bus fees": "Transport",
+    "transport and bus fees": "Transport",
+    "bus fees": "Transport",
+    "medical & insurance": "Miscellaneous",
+    "medical and insurance": "Miscellaneous",
+    "examination fees": "Exams & assessment",
+    "exam fees": "Exams & assessment",
+    "additional charges": "Miscellaneous",
+    "co-curricular & activities": "Activities",
+    "co-curricular and activities": "Activities",
+    "co-curricular": "Activities",
+    "miscellaneous / other": "Miscellaneous",
+    "miscellaneous/other": "Miscellaneous",
+    "other": "Miscellaneous",
+    "tuition": "Tuition Fees",
+    "tuition fee": "Tuition Fees",
+    "tuition fees": "Tuition Fees",
+}
+
+# Map alternate item labels → canonical CORE item names
+ITEM_ALIASES: dict[str, str] = {
+    "fee": "Tuition / school fee",
+    "fees": "Tuition / school fee",
+    "tuition": "Tuition / school fee",
+    "tuition fee": "Tuition / school fee",
+    "school fee": "Tuition / school fee",
+    "school fees": "Tuition / school fee",
+    "exams fee": "Exams",
+    "exam fee": "Exams",
+    "exam fees": "Exams",
+    "examination fee": "Exams",
+    "examination fees": "Exams",
+    "activity fee": "Activity fee",
+    "activities fee": "Activity fee",
+    "co-curricular fee": "Activity fee",
+    "ict fee": "ICT",
+    "computer fee": "ICT",
+    "computer": "ICT",
+    "lunch": "Lunch / meals",
+    "meals": "Lunch / meals",
+    "meal fee": "Lunch / meals",
+    "transport fee": "School transport",
+    "bus fee": "School transport",
+    "school bus": "School transport",
+    "uniform": "School uniform",
+    "uniforms": "School uniform",
+    "textbook": "Textbooks / books",
+    "textbooks": "Textbooks / books",
+    "books": "Textbooks / books",
+}
+
+
+def canonical_category_name(name: str) -> str:
+    key = _norm(name)
+    if key in CATEGORY_ALIASES:
+        return CATEGORY_ALIASES[key]
+    for block in CORE_CATALOG:
+        if _norm(block["category"]) == key:
+            return block["category"]
+    return " ".join((name or "").strip().split())
+
+
+def canonical_item_name(name: str) -> str:
+    key = _norm(name)
+    if key in ITEM_ALIASES:
+        return ITEM_ALIASES[key]
+    for block in CORE_CATALOG:
+        for spec in block.get("items") or ():
+            if _norm(spec["name"]) == key:
+                return spec["name"]
+    return " ".join((name or "").strip().split())
+
+
+def consolidate_fee_catalog_for_school(school, *, dry_run: bool = False) -> dict[str, Any]:
+    """
+    Merge duplicate categories/items (case-insensitive + aliases) into CORE names.
+    Re-point structure lines and M2M optionals to survivors; deactivate empties.
+    """
+    from apps.finance.models import (
+        FeeCategory,
+        FeeItem,
+        FeeStructureItem,
+        FeeStructure,
+    )
+
+    moved_cats = 0
+    merged_items = 0
+    deactivated_cats = 0
+
+    # 1) Ensure core categories exist
+    core_by_norm: dict[str, Any] = {}
+    for block in CORE_CATALOG:
+        cat, _ = FeeCategory.objects.get_or_create(
+            school=school,
+            name=block["category"],
+            defaults={
+                "is_mandatory": block.get("is_mandatory", False),
+                "display_order": block.get("display_order", 100),
+            },
+        )
+        if not dry_run and cat.display_order != block.get("display_order", cat.display_order):
+            cat.display_order = block.get("display_order", 100)
+            cat.save(update_fields=["display_order"])
+        core_by_norm[_norm(block["category"])] = cat
+
+    # 2) Merge non-core categories into canonical
+    for cat in list(FeeCategory.objects.filter(school=school)):
+        target_name = canonical_category_name(cat.name)
+        target = core_by_norm.get(_norm(target_name))
+        if target is None:
+            # Keep unknown category but normalize casing if duplicate exists
+            rivals = FeeCategory.objects.filter(school=school).exclude(pk=cat.pk)
+            match = next((r for r in rivals if _norm(r.name) == _norm(cat.name)), None)
+            if match and match.pk < cat.pk:
+                target = match
+            else:
+                continue
+        if target.pk == cat.pk:
+            continue
+        # Move items
+        for item in list(FeeItem.objects.filter(category=cat)):
+            if dry_run:
+                moved_cats += 1
+                continue
+            item.category = target
+            item.save(update_fields=["category"])
+            moved_cats += 1
+        if not dry_run:
+            # Drop empty alias category
+            if not FeeItem.objects.filter(category=cat).exists():
+                cat.delete()
+                deactivated_cats += 1
+
+    # 3) Merge items by canonical name within school (across categories after move)
+    from collections import defaultdict
+
+    groups: dict[str, list] = defaultdict(list)
+    for item in FeeItem.objects.filter(category__school=school).select_related("category"):
+        groups[_norm(canonical_item_name(item.name))].append(item)
+
+    for key, group in groups.items():
+        if len(group) < 2 and key:
+            # Still rename single item to canonical if alias
+            sole = group[0]
+            canon = canonical_item_name(sole.name)
+            if sole.name != canon and not dry_run:
+                # Avoid unique collision on (category, name)
+                clash = FeeItem.objects.filter(category=sole.category, name=canon).exclude(pk=sole.pk).first()
+                if clash:
+                    group = [clash, sole]
+                else:
+                    sole.name = canon
+                    sole.save(update_fields=["name"])
+                    continue
+            else:
+                continue
+        if not key:
+            continue
+
+        # Prefer item already on core category with exact canonical name
+        canon_name = canonical_item_name(group[0].name)
+        group_sorted = sorted(
+            group,
+            key=lambda i: (
+                0 if i.name == canon_name else 1,
+                0 if _norm(i.category.name) in core_by_norm else 1,
+                -FeeStructureItem.objects.filter(item=i).count(),
+                i.pk,
+            ),
+        )
+        survivor = group_sorted[0]
+        if not dry_run:
+            if survivor.name != canon_name:
+                survivor.name = canon_name
+                survivor.save(update_fields=["name"])
+            # Prefer core category for survivor
+            preferred_cat = None
+            for block in CORE_CATALOG:
+                for spec in block.get("items") or ():
+                    if _norm(spec["name"]) == _norm(canon_name):
+                        preferred_cat = core_by_norm.get(_norm(block["category"]))
+                        break
+            if preferred_cat and survivor.category_id != preferred_cat.id:
+                survivor.category = preferred_cat
+                survivor.save(update_fields=["category"])
+
+        for dup in group_sorted[1:]:
+            if dry_run:
+                merged_items += 1
+                continue
+            # Re-point structure lines
+            for line in FeeStructureItem.objects.filter(item=dup):
+                exists = FeeStructureItem.objects.filter(
+                    structure_id=line.structure_id, item=survivor
+                ).first()
+                if exists:
+                    line.delete()
+                else:
+                    line.item = survivor
+                    line.save(update_fields=["item"])
+            # M2M optional on structures
+            for st in FeeStructure.objects.filter(
+                school=school, available_optional_items=dup
+            ):
+                st.available_optional_items.remove(dup)
+                st.available_optional_items.add(survivor)
+            dup.delete()
+            merged_items += 1
+
+    # 4) Deactivate empty non-core categories
+    core_names = {_norm(b["category"]) for b in CORE_CATALOG}
+    for cat in list(FeeCategory.objects.filter(school=school)):
+        if _norm(cat.name) in core_names:
+            continue
+        if not FeeItem.objects.filter(category=cat, is_active=True).exists():
+            if not dry_run:
+                cat.delete()
+            deactivated_cats += 1
+
+    return {
+        "items_moved_or_merged": moved_cats,
+        "duplicate_items_merged": merged_items,
+        "empty_categories_removed": deactivated_cats,
+        "dry_run": dry_run,
+    }
+
+
+
 def ensure_fee_catalog(school, *, force: bool = False) -> dict[str, Any]:
     from apps.finance.models import FeeCategory, FeeItem
 
@@ -186,14 +425,19 @@ def ensure_fee_catalog(school, *, force: bool = False) -> dict[str, Any]:
         cat_n = FeeCategory.objects.filter(school=school).count()
         item_n = FeeItem.objects.filter(category__school=school, is_active=True).count()
         if cat_n >= max(3, len(CORE_CATALOG) - 3) and item_n >= 8:
+            consolidated = {}
+            # Cluttered catalogues (extra alias categories) still need a merge pass
+            if cat_n > len(CORE_CATALOG) + 2 or force:
+                consolidated = consolidate_fee_catalog_for_school(school, dry_run=False)
             deactivated = deactivate_admission_pipeline_catalogue(school)
             return {
                 "categories_created": 0,
                 "items_created": 0,
-                "categories": cat_n,
-                "items": item_n,
+                "categories": FeeCategory.objects.filter(school=school).count(),
+                "items": FeeItem.objects.filter(category__school=school, is_active=True).count(),
                 "skipped": True,
                 "admission_pipeline_items_hidden": deactivated,
+                "consolidated": consolidated,
             }
 
     cats_created = 0
@@ -238,6 +482,7 @@ def ensure_fee_catalog(school, *, force: bool = False) -> dict[str, Any]:
                 item.is_active = True
                 item.save(update_fields=["is_active"])
 
+    consolidated = consolidate_fee_catalog_for_school(school, dry_run=False)
     deactivated = deactivate_admission_pipeline_catalogue(school)
     return {
         "categories_created": cats_created,
@@ -245,6 +490,7 @@ def ensure_fee_catalog(school, *, force: bool = False) -> dict[str, Any]:
         "categories": FeeCategory.objects.filter(school=school).count(),
         "items": FeeItem.objects.filter(category__school=school).count(),
         "admission_pipeline_items_hidden": deactivated,
+        "consolidated": consolidated,
     }
 
 

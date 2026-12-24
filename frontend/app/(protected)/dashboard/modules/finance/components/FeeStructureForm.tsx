@@ -163,8 +163,8 @@ export default function FeeStructureForm({
       if (cats.length < 7 || feeItems.length < 8) {
         await api.post(
           "/finance/items/ensure-catalog/",
-          {},
-          { timeout: 20000 }
+          { force: true },
+          { timeout: 45000 }
         );
         const [seededCategories, seededItems] = await Promise.all([
           api.get("/finance/categories/", { timeout: 20000 }),
@@ -202,9 +202,11 @@ export default function FeeStructureForm({
             !isAdmissionPipelineFee(row.name, row.category_name)
         );
       setItems(rows);
+      const itemCatIds = new Set(rows.map((r: FeeItemRow) => r.category_id));
       setCategories(
         cats
           .filter((c: any) => !isAdmissionPipelineFee("", c.name || ""))
+          .filter((c: any) => itemCatIds.has(String(c.id)))
           .sort(
             (a: any, b: any) =>
               (a.display_order ?? 999) - (b.display_order ?? 999) ||

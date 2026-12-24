@@ -46,6 +46,17 @@ class FeeCategoryCreateUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("School must match the selected school.")
         return value
 
+    def create(self, validated_data):
+        from apps.finance.fee_catalog import _norm, canonical_category_name
+        school = validated_data.get("school") or _selected_school_for_serializer(self)
+        validated_data["school"] = school
+        name = canonical_category_name(validated_data.get("name") or "")
+        validated_data["name"] = name
+        for existing in FeeCategory.objects.filter(school=school):
+            if _norm(existing.name) == _norm(name):
+                return existing
+        return super().create(validated_data)
+
 # --- Fee Item & Structure Serializers ---
 
 class FeeItemSerializer(serializers.ModelSerializer):
@@ -105,6 +116,14 @@ class FeeItemCreateUpdateSerializer(serializers.ModelSerializer):
         school = _selected_school_for_serializer(self)
         name = validated_data.get("name") or ""
         from apps.finance.lunch import looks_like_meals_text, ensure_meals_fee_defaults
+        from apps.finance.fee_catalog import (
+            _norm,
+            canonical_item_name,
+            canonical_category_name,
+            ensure_fee_catalog,
+        )
+        from apps.finance.models import FeeItem, FeeCategory
+
         if looks_like_meals_text(name):
             defaults = ensure_meals_fee_defaults(school)
             existing = defaults["item"]
@@ -115,6 +134,37 @@ class FeeItemCreateUpdateSerializer(serializers.ModelSerializer):
             if grade_level_ids:
                 existing.grade_levels.add(*grade_level_ids)
             return existing
+
+        # Canonicalise name (Fee → Tuition / school fee, Exams Fee → Exams, …)
+        canon_name = canonical_item_name(name)
+        validated_data["name"] = canon_name
+
+        # Map category aliases → core category when possible
+        cat = validated_data.get("category")
+        if cat is not None:
+            target_cat_name = canonical_category_name(cat.name)
+            if _norm(target_cat_name) != _norm(cat.name):
+                target_cat, _ = FeeCategory.objects.get_or_create(
+                    school=school,
+                    name=target_cat_name,
+                    defaults={
+                        "display_order": getattr(cat, "display_order", 100),
+                        "is_mandatory": getattr(cat, "is_mandatory", False),
+                    },
+                )
+                validated_data["category"] = target_cat
+                cat = target_cat
+
+        # School-wide case-insensitive reuse (avoids Exams vs exams fee clutter)
+        for existing in FeeItem.objects.filter(category__school=school).select_related("category"):
+            if _norm(existing.name) == _norm(canon_name):
+                if not existing.is_active:
+                    existing.is_active = True
+                    existing.save(update_fields=["is_active"])
+                if grade_level_ids:
+                    existing.grade_levels.add(*grade_level_ids)
+                return existing
+
         fee_item = FeeItem.objects.create(**validated_data)
         if grade_level_ids:
             fee_item.grade_levels.set(grade_level_ids)
