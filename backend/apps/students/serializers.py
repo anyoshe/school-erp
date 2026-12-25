@@ -616,6 +616,15 @@ class StudentCreateUpdateSerializer(serializers.ModelSerializer):
             lid = generate_unique_learner_id(school, year=year)
         validated_data["learner_id"] = lid
 
+        # Stream required for marks/timetable — default Main if omitted
+        from apps.academics.streams import resolve_stream_for_student
+        grade = validated_data.get("current_class")
+        if grade is not None:
+            validated_data["stream"] = resolve_stream_for_student(
+                grade_level=grade,
+                stream=validated_data.get("stream"),
+            )
+
         from apps.students.duplicate_guard import assert_no_duplicate_student
         assert_no_duplicate_student(
             school=school,

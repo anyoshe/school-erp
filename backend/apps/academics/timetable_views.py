@@ -10,7 +10,8 @@ from rest_framework.views import APIView
 
 from apps.school.support import selected_school
 
-from .models import Period, Section, Subject, SubjectTeacher, TimetableEntry
+from .models import Period, Section, Stream, Subject, SubjectTeacher, TimetableEntry
+from apps.academics.streams import ensure_default_stream
 
 
 def _school(request):
@@ -182,17 +183,26 @@ class TimetableGridView(APIView):
 
     def get(self, request):
         school = _school(request)
-        section_id = request.query_params.get("section_id")
-        if not section_id:
-            return Response({"detail": "section_id required"}, status=400)
+        stream_id = request.query_params.get("stream_id") or request.query_params.get("section_id")
+        if not stream_id:
+            return Response({"detail": "stream_id required"}, status=400)
 
-        section = (
-            Section.objects.filter(pk=section_id, grade_level__school=school)
+        stream = (
+            Stream.objects.filter(pk=stream_id, grade_level__school=school)
             .select_related("grade_level")
             .first()
         )
-        if not section:
-            return Response({"detail": "Section not found for this school"}, status=404)
+        section = None
+        if not stream:
+            section = (
+                Section.objects.filter(pk=stream_id, grade_level__school=school)
+                .select_related("grade_level")
+                .first()
+            )
+            if section:
+                stream = ensure_default_stream(section.grade_level)
+        if not stream:
+            return Response({"detail": "Stream not found for this school"}, status=404)
 
         auto_seeded = None
         if not Period.objects.filter(school=school).exists():
@@ -200,9 +210,13 @@ class TimetableGridView(APIView):
 
         year_id = request.query_params.get("academic_year_id") or None
         periods = list(Period.objects.filter(school=school).order_by("order", "id"))
-        qs = TimetableEntry.objects.filter(school=school, section=section).select_related(
-            "period", "subject", "teacher"
+        qs = TimetableEntry.objects.filter(school=school).select_related(
+            "period", "subject", "teacher", "stream", "section"
         )
+        if stream is not None:
+            qs = qs.filter(stream=stream)
+        elif section is not None:
+            qs = qs.filter(section=section)
         if year_id:
             qs = qs.filter(academic_year_id=year_id)
         else:
@@ -242,8 +256,10 @@ class TimetableGridView(APIView):
         grade_name = section.grade_level.name if section.grade_level_id else ""
         return Response(
             {
-                "section_id": section.id,
-                "section_name": section.name,
+                "section_id": stream.id if stream is not None else (section.id if section else None),
+                "stream_id": stream.id if stream is not None else None,
+                "section_name": (f"{stream.grade_level.name} — {stream.name}" if stream else (section.name if section else "")),
+                "stream_name": stream.name if stream else None,
                 "grade_name": grade_name,
                 "display_name": f"{grade_name} — {section.name}".strip(" —")
                 if grade_name
@@ -263,17 +279,22 @@ class TimetableGridView(APIView):
 
     def post(self, request):
         school = _school(request)
-        section_id = request.data.get("section_id")
+        section_id = request.data.get("stream_id") or request.data.get("section_id")
         period_id = request.data.get("period_id")
         weekday = request.data.get("weekday")
         subject_id = request.data.get("subject_id")
         if not all([section_id, period_id, weekday, subject_id]):
             return Response(
-                {"detail": "section_id, period_id, weekday, subject_id required"},
+                {"detail": "stream_id, period_id, weekday, subject_id required"},
                 status=400,
             )
 
-        section = Section.objects.filter(pk=section_id, grade_level__school=school).first()
+        stream = Stream.objects.filter(pk=section_id, grade_level__school=school).first()
+        section = None
+        if not stream:
+            section = Section.objects.filter(pk=section_id, grade_level__school=school).first()
+            if section:
+                stream = ensure_default_stream(section.grade_level)
         period = Period.objects.filter(pk=period_id, school=school).first()
         subject = (
             Subject.objects.filter(pk=subject_id)
@@ -283,8 +304,8 @@ class TimetableGridView(APIView):
         if not subject:
             subject = Subject.objects.filter(pk=subject_id, school=school).first()
 
-        if not section or not period or not subject:
-            return Response({"detail": "Invalid section, period, or subject"}, status=400)
+        if not stream or not period or not subject:
+            return Response({"detail": "Invalid stream, period, or subject"}, status=400)
         if period.is_break:
             return Response({"detail": "Cannot assign a subject to a break period"}, status=400)
 
@@ -299,11 +320,11 @@ class TimetableGridView(APIView):
         teacher_id = request.data.get("teacher_id") or None
         room = (request.data.get("room") or "")[:60]
 
-        if not teacher_id and section.grade_level_id:
+        if not teacher_id and stream.grade_level_id:
             st_qs = SubjectTeacher.objects.filter(
                 school=school,
                 subject=subject,
-                grade_level_id=section.grade_level_id,
+                grade_level_id=stream.grade_level_id,
                 is_active=True,
             )
             if year_id:
@@ -320,11 +341,11 @@ class TimetableGridView(APIView):
         }
 
         entry, created = TimetableEntry.objects.update_or_create(
-            section=section,
+            stream=stream,
             weekday=weekday_i,
             period=period,
             academic_year_id=year_id,
-            defaults=defaults,
+            defaults={**defaults, "section": None},
         )
         return Response(
             {
@@ -351,19 +372,27 @@ class TimetableGridView(APIView):
 
 
 class TimetableClearSectionView(APIView):
-    """Clear all entries for a section (optional weekday)."""
+    """Clear all entries for a stream/class (optional weekday). Accepts stream_id or legacy section_id."""
 
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
         school = _school(request)
-        section_id = request.data.get("section_id")
+        section_id = request.data.get("stream_id") or request.data.get("section_id")
         if not section_id:
-            return Response({"detail": "section_id required"}, status=400)
-        section = Section.objects.filter(pk=section_id, grade_level__school=school).first()
-        if not section:
-            return Response({"detail": "Section not found"}, status=404)
-        qs = TimetableEntry.objects.filter(school=school, section=section)
+            return Response({"detail": "stream_id required"}, status=400)
+        stream = Stream.objects.filter(pk=section_id, grade_level__school=school).first()
+        section = None
+        if not stream:
+            section = Section.objects.filter(pk=section_id, grade_level__school=school).first()
+            if section:
+                stream = ensure_default_stream(section.grade_level)
+        if not stream and not section:
+            return Response({"detail": "Stream not found"}, status=404)
+        if stream:
+            qs = TimetableEntry.objects.filter(school=school, stream=stream)
+        else:
+            qs = TimetableEntry.objects.filter(school=school, section=section)
         weekday = request.data.get("weekday")
         if weekday not in (None, ""):
             qs = qs.filter(weekday=int(weekday))
@@ -372,29 +401,34 @@ class TimetableClearSectionView(APIView):
 
 
 class TimetableSectionsView(APIView):
-    """Sections for timetable picker, with grade labels."""
+    """Class streams for timetable picker (ensures Main stream exists per grade)."""
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
         school = _school(request)
-        qs = (
-            Section.objects.filter(grade_level__school=school, is_active=True)
-            .select_related("grade_level")
-            .order_by("grade_level__order", "grade_level__name", "name")
-        )
+        from apps.academics.models import GradeLevel
         grade_id = request.query_params.get("grade_level_id")
+        grades = GradeLevel.objects.filter(school=school).order_by("order", "name")
         if grade_id:
-            qs = qs.filter(grade_level_id=grade_id)
-        return Response(
-            [
-                {
-                    "id": s.id,
-                    "name": s.name,
-                    "grade_level_id": s.grade_level_id,
-                    "grade_name": s.grade_level.name if s.grade_level_id else "",
-                    "label": f"{s.grade_level.name} — {s.name}" if s.grade_level_id else s.name,
-                }
-                for s in qs
-            ]
-        )
+            grades = grades.filter(pk=grade_id)
+        out = []
+        for grade in grades:
+            stream = ensure_default_stream(grade)
+            streams = list(
+                Stream.objects.filter(grade_level=grade, is_active=True).order_by("name")
+            )
+            if not streams and stream:
+                streams = [stream]
+            for s in streams:
+                out.append(
+                    {
+                        "id": s.id,
+                        "name": s.name,
+                        "grade_level_id": grade.id,
+                        "grade_name": grade.name,
+                        "label": f"{grade.name} — {s.name}",
+                        "is_stream": True,
+                    }
+                )
+        return Response(out)

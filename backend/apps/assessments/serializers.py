@@ -8,6 +8,7 @@ class AssessmentSerializer(serializers.ModelSerializer):
     term_name = serializers.CharField(source="term.name", read_only=True, default=None)
     academic_year_name = serializers.CharField(source="academic_year.name", read_only=True)
     section_name = serializers.CharField(source="section.name", read_only=True, default=None)
+    stream_name = serializers.CharField(source="stream.name", read_only=True, default=None)
     marks_count = serializers.SerializerMethodField()
     entered_count = serializers.SerializerMethodField()
 
@@ -28,6 +29,8 @@ class AssessmentSerializer(serializers.ModelSerializer):
             "subject_name",
             "section",
             "section_name",
+            "stream",
+            "stream_name",
             "max_score",
             "weight",
             "assessment_date",
@@ -61,6 +64,7 @@ class AssessmentWriteSerializer(serializers.ModelSerializer):
             "grade_level",
             "subject",
             "section",
+            "stream",
             "max_score",
             "weight",
             "assessment_date",

@@ -397,6 +397,9 @@ class GradeLevelViewSet(viewsets.ModelViewSet):
                 status=400,
             )
 
+        from apps.academics.streams import ensure_default_stream
+        ensure_default_stream(grade)
+
         return Response(
             {
                 "id": sec.id,
@@ -406,6 +409,15 @@ class GradeLevelViewSet(viewsets.ModelViewSet):
                 "detail": f"{grade.name} set to {sec.name}",
             }
         )
+
+    @action(detail=True, methods=["post"], url_path="ensure-default-stream")
+    def ensure_default_stream_action(self, request, pk=None):
+        """Ensure this grade has a Main (or existing) stream for class placement."""
+        from apps.academics.streams import ensure_default_stream
+        from apps.academics.serializers import StreamSerializer
+        grade = self.get_object()
+        stream = ensure_default_stream(grade)
+        return Response(StreamSerializer(stream).data)
 
     @action(detail=True, methods=["post"], url_path="ensure-sections")
     def ensure_sections(self, request, pk=None):

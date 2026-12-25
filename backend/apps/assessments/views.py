@@ -46,6 +46,7 @@ class AssessmentViewSet(viewsets.ModelViewSet):
             ("grade_level", "grade_level_id"),
             ("subject", "subject_id"),
             ("section", "section_id"),
+            ("stream", "stream_id"),
             ("kind", "kind"),
         ):
             val = self.request.query_params.get(key)
@@ -77,7 +78,9 @@ class AssessmentViewSet(viewsets.ModelViewSet):
                 .exclude(status__in=["TRANSFERRED", "WITHDRAWN", "GRADUATED"])
                 .order_by("last_name", "first_name")
             )
-            if assessment.section_id:
+            if getattr(assessment, "stream_id", None):
+                students = students.filter(stream_id=assessment.stream_id)
+            elif assessment.section_id:
                 students = students.filter(section_id=assessment.section_id)
 
             existing = {
@@ -740,6 +743,7 @@ class ClassReportCardsView(APIView):
         year = AcademicYear.objects.filter(pk=year_id, school=school).first() if year_id else None
         term = Term.objects.filter(pk=term_id, academic_year__school=school).first() if term_id else None
         section_id = request.query_params.get("section")
+        stream_id = request.query_params.get("stream")
 
         students = students_for_grade_period(
             school=school,
@@ -747,6 +751,7 @@ class ClassReportCardsView(APIView):
             academic_year=year,
             term=term,
             section_id=section_id or None,
+            stream_id=stream_id or None,
             include_inactive_statuses=True,
             limit=400,
             sort="name",
@@ -818,6 +823,7 @@ class MarksMatrixView(APIView):
         grade_id = request.query_params.get("grade_level") or request.data.get("grade_level")
         subject_id = request.query_params.get("subject") or request.data.get("subject")
         section_id = request.query_params.get("section") or request.data.get("section")
+        stream_id = request.query_params.get("stream") or request.data.get("stream")
 
         if not all([year_id, term_id, grade_id, subject_id]):
             return None, Response(
@@ -839,6 +845,7 @@ class MarksMatrixView(APIView):
             "grade": grade,
             "subject": subject,
             "section_id": section_id,
+            "stream_id": stream_id,
         }, None
 
     def _get_assessments(self, ctx):
@@ -848,12 +855,15 @@ class MarksMatrixView(APIView):
             grade_level=ctx["grade"],
             subject=ctx["subject"],
         ).filter(Q(term=ctx["term"]) | Q(term__isnull=True))
-        if ctx["section_id"]:
+        # Stream-first class filter; section is legacy
+        if ctx.get("stream_id"):
+            assessments = assessments.filter(
+                Q(stream__isnull=True) | Q(stream_id=ctx["stream_id"])
+            )
+        elif ctx.get("section_id"):
             assessments = assessments.filter(
                 Q(section__isnull=True) | Q(section_id=ctx["section_id"])
             )
-        else:
-            assessments = assessments.filter(section__isnull=True)
         return assessments.order_by("assessment_date", "created_at", "name")
 
     def get(self, request):
@@ -891,6 +901,7 @@ class MarksMatrixView(APIView):
             academic_year=ctx["year"],
             term=ctx["term"],
             section_id=ctx.get("section_id"),
+            stream_id=ctx.get("stream_id"),
             include_inactive_statuses=True,
             limit=400,
             sort=sort,
@@ -1015,6 +1026,7 @@ class MarksMatrixView(APIView):
                 academic_year=ctx["year"],
                 term=ctx["term"],
                 section_id=ctx.get("section_id"),
+            stream_id=ctx.get("stream_id"),
                 include_inactive_statuses=True,
                 limit=2000,
             )

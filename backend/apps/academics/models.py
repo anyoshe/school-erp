@@ -802,7 +802,10 @@ class Period(models.Model):
 
 
 class TimetableEntry(models.Model):
-    """One cell: section × weekday × period → subject (+ optional teacher)."""
+    """One cell: stream (class) × weekday × period → subject (+ optional teacher).
+
+    section is legacy; new grids use stream. Prefer stream when both set.
+    """
 
     class Weekday(models.IntegerChoices):
         MON = 1, "Monday"

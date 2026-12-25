@@ -328,7 +328,7 @@ export function TimetablePanel({
                 value={sectionId}
                 onChange={(e) => setSectionId(e.target.value)}
               >
-                <option value="">Select section…</option>
+                <option value="">Select stream…</option>
                 {sections.map((s) => (
                   <option key={String(s.id)} value={String(s.id)}>
                     {s.label || `${s.grade_name || ""} — ${s.name}`.replace(/^ — /, "")}
@@ -337,7 +337,7 @@ export function TimetablePanel({
               </select>
               {sectionsQ.isSuccess && sections.length === 0 && (
                 <p className="text-xs text-amber-700 mt-1">
-                  No sections found. Create classes under Academics → Classes first.
+                  No streams found. Create classes under Academics → Classes first.
                 </p>
               )}
             </div>

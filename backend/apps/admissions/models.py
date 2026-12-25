@@ -299,6 +299,8 @@ class Application(models.Model):
             wd.get("stream") or self.stream,
             grade_level=grade,
         ) if grade else None
+        if grade and stream_obj is None:
+            stream_obj = resolve_stream_for_student(grade_level=grade)
         if wd.get("section") and section_obj is None:
             raise ValidationError({"section": "Select a section configured for the selected class."})
         if wd.get("stream") and stream_obj is None:
@@ -336,6 +338,7 @@ class Application(models.Model):
 
         from apps.school.models import generate_unique_learner_id
         from apps.students.duplicate_guard import assert_no_duplicate_student
+        from apps.academics.streams import resolve_stream_for_student
 
         learner_id_val = str(_w("learner_id", self.learner_id) or "").strip()
         if not learner_id_val:

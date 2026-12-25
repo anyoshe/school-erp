@@ -72,7 +72,7 @@ export function MarksEntryPanel({
   const [yearId, setYearId] = useState<number | "">("");
   const [termId, setTermId] = useState<number | "">("");
   const [gradeId, setGradeId] = useState<number | "">("");
-  const [sectionId, setSectionId] = useState<number | "">("");
+  const [streamId, setStreamId] = useState<number | "">("");
   const [subjectId, setSubjectId] = useState<string>("");
   const [matrix, setMatrix] = useState<MarksMatrix | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
@@ -85,7 +85,7 @@ export function MarksEntryPanel({
   const yearObj = years.find((y) => y.id === yearId) || activeYear;
   const terms = yearObj?.terms || [];
   const gradeObj = grades.find((g) => g.id === gradeId);
-  const sections = gradeObj?.sections || [];
+  const streams = gradeObj?.streams || [];
 
   useEffect(() => {
     if (activeYear && yearId === "") setYearId(activeYear.id);
@@ -114,7 +114,7 @@ export function MarksEntryPanel({
         term: Number(termId),
         grade_level: Number(gradeId),
         subject: subjectId,
-        section: sectionId || undefined,
+        stream: streamId || undefined,
       });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -142,7 +142,7 @@ export function MarksEntryPanel({
           term: Number(termId),
           grade_level: Number(gradeId),
           subject: subjectId,
-          section: sectionId || undefined,
+          stream: streamId || undefined,
         },
         file
       );
@@ -204,7 +204,7 @@ const load = async (opts?: { quiet?: boolean }) => {
         term: Number(termId),
         grade_level: Number(gradeId),
         subject: subjectId,
-        section: sectionId || undefined,
+        stream: streamId || undefined,
         sort: sortBy === "admission" ? "admission" : "name",
       });
       setMatrix(data);
@@ -247,7 +247,7 @@ const load = async (opts?: { quiet?: boolean }) => {
     return () => window.clearTimeout(handle);
     // section + sort also refresh the grid
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [yearId, termId, gradeId, subjectId, sectionId, sortBy]);
+  }, [yearId, termId, gradeId, subjectId, streamId, sortBy]);
 
   const save = async () => {
     if (!matrix || !yearId || !termId || !gradeId || !subjectId) return;
@@ -306,7 +306,7 @@ const load = async (opts?: { quiet?: boolean }) => {
           term: Number(termId),
           grade_level: Number(gradeId),
           subject: subjectId,
-          section: sectionId || undefined,
+          stream: streamId || undefined,
         },
         marks
       );
@@ -501,20 +501,20 @@ const load = async (opts?: { quiet?: boolean }) => {
               className="h-9 w-full mt-0.5 bg-background"
               onChange={(v) => {
                 setGradeId(v);
-                setSectionId("");
+                setStreamId("");
                 setMatrix(null);
               }}
             />
           </div>
           <div>
-            <Label className="text-[11px]">Section</Label>
+            <Label className="text-[11px]">Stream (class)</Label>
             <select
               className="w-full mt-0.5 h-9 rounded-md border px-2 text-sm bg-background"
-              value={sectionId === "" ? "" : String(sectionId)}
-              onChange={(e) => setSectionId(e.target.value ? Number(e.target.value) : "")}
+              value={streamId === "" ? "" : String(streamId)}
+              onChange={(e) => setStreamId(e.target.value ? Number(e.target.value) : "")}
             >
               <option value="">All</option>
-              {sections.map((s) => (
+              {streams.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
@@ -637,7 +637,7 @@ const load = async (opts?: { quiet?: boolean }) => {
                       colSpan={(matrix.columns.length || 0) + 4}
                       className="px-3 py-10 text-center text-muted-foreground"
                     >
-                      No learners in this class/section.
+                      No learners in this class/stream.
                     </td>
                   </tr>
                 ) : null}

@@ -1,4 +1,4 @@
-"""Historical class roster for markbooks and report cards."""
+"""Historical class roster for markbooks and report cards — stream-first."""
 from __future__ import annotations
 
 from django.db.models import Q
@@ -13,15 +13,14 @@ def students_for_grade_period(
     academic_year=None,
     term=None,
     section_id=None,
+    stream_id=None,
     include_inactive_statuses: bool = True,
     limit: int = 500,
     sort: str = "name",
 ):
     """
-    Learners for a grade in a given year/term:
-    - currently placed in the grade, OR
-    - enrolled in that grade for the academic year, OR
-    - have marks on assessments for that grade/year/(term)
+    Learners for a grade in a given year/term, optionally filtered by stream (class).
+    Section is legacy only.
     """
     from apps.assessments.models import Mark
 
@@ -32,6 +31,10 @@ def students_for_grade_period(
         current_qs = current_qs.exclude(
             status__in=["TRANSFERRED", "WITHDRAWN", "GRADUATED", "PENDING_CLEARANCE"]
         )
+    if stream_id:
+        current_qs = current_qs.filter(Q(stream_id=stream_id) | Q(stream__isnull=True))
+    elif section_id:
+        current_qs = current_qs.filter(Q(section_id=section_id) | Q(section__isnull=True))
     id_set.update(current_qs.values_list("id", flat=True))
 
     if academic_year is not None:
@@ -40,7 +43,9 @@ def students_for_grade_period(
             grade_level=grade,
             academic_year=academic_year,
         )
-        if section_id:
+        if stream_id:
+            enr = enr.filter(Q(stream_id=stream_id) | Q(stream__isnull=True))
+        elif section_id:
             enr = enr.filter(Q(section_id=section_id) | Q(section__isnull=True))
         id_set.update(enr.values_list("student_id", flat=True))
 
@@ -51,6 +56,8 @@ def students_for_grade_period(
         )
         if term is not None:
             marks_f &= Q(assessment__term=term) | Q(assessment__term__isnull=True)
+        if stream_id:
+            marks_f &= Q(assessment__stream_id=stream_id) | Q(assessment__stream__isnull=True)
         id_set.update(
             Mark.objects.filter(marks_f).values_list("student_id", flat=True).distinct()
         )
@@ -61,12 +68,14 @@ def students_for_grade_period(
     qs = Student.objects.filter(school=school, id__in=id_set).select_related(
         "current_class",
         "current_class__curriculum",
+        "stream",
         "section",
         "section__class_teacher",
         "section__class_teacher__user",
     )
-    if section_id:
-        # Prefer section match; still include those with marks/enrollment without section
+    if stream_id:
+        qs = qs.filter(Q(stream_id=stream_id) | Q(stream__isnull=True))
+    elif section_id:
         qs = qs.filter(Q(section_id=section_id) | Q(section__isnull=True))
 
     sort = (sort or "name").lower()

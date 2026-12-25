@@ -49,6 +49,15 @@ class Assessment(models.Model):
         null=True,
         blank=True,
         related_name="assessments",
+        help_text="Legacy — prefer stream for class grouping.",
+    )
+    stream = models.ForeignKey(
+        "academics.Stream",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="assessments",
+        help_text="Class stream for this assessment roster.",
     )
 
     max_score = models.DecimalField(

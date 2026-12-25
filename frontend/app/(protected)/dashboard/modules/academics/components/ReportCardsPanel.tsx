@@ -70,7 +70,7 @@ export function ReportCardsPanel({
   const [yearId, setYearId] = useState<number | "">("");
   const [termId, setTermId] = useState<number | "">("");
   const [gradeId, setGradeId] = useState<number | "">("");
-  const [sectionId, setSectionId] = useState<number | "">("");
+  const [streamId, setStreamId] = useState<number | "">("");
   const [cards, setCards] = useState<ReportCard[]>([]);
   const [busy, setBusy] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState(0);
@@ -83,7 +83,7 @@ export function ReportCardsPanel({
   const yearObj = years.find((y) => y.id === yearId) || activeYear;
   const terms = yearObj?.terms || [];
   const gradeObj = grades.find((g) => g.id === gradeId);
-  const sections = gradeObj?.sections || [];
+  const streams = gradeObj?.streams || [];
 
   useEffect(() => {
     if (activeYear && yearId === "") setYearId(activeYear.id);
@@ -107,7 +107,7 @@ export function ReportCardsPanel({
         grade_level: Number(gradeId),
         academic_year: yearId ? Number(yearId) : undefined,
         term: termId ? Number(termId) : undefined,
-        section: sectionId ? Number(sectionId) : undefined,
+        stream: streamId ? Number(streamId) : undefined,
       });
       setCards(data.cards || []);
       setSelectedIdx(0);
@@ -211,19 +211,19 @@ export function ReportCardsPanel({
             emptyLabel="Select…"
             onChange={(v) => {
               setGradeId(v);
-              setSectionId("");
+              setStreamId("");
             }}
           />
         </div>
         <div>
-          <Label>Section</Label>
+          <Label>Stream (class)</Label>
           <select
             className="w-full mt-1 h-10 rounded-md border px-3 text-sm"
-            value={sectionId === "" ? "" : String(sectionId)}
-            onChange={(e) => setSectionId(e.target.value ? Number(e.target.value) : "")}
+            value={streamId === "" ? "" : String(streamId)}
+            onChange={(e) => setStreamId(e.target.value ? Number(e.target.value) : "")}
           >
-            <option value="">All sections</option>
-            {sections.map((s) => (
+            <option value="">All streams</option>
+            {streams.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
