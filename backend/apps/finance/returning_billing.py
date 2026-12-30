@@ -178,29 +178,45 @@ class ReturningStudentsBillView(APIView):
                         except Exception:
                             pass
 
-                    # Carry prior arrears BEFORE creating the new period invoice.
-                    # Otherwise the new bill is treated as outstanding and closed via TRANSFER,
-                    # producing a fake Paid term invoice + Pending arrears for the same amount.
+                    # Measure prior unpaid, generate structure invoice, then fold
+                    # carry-over onto the SAME invoice so amount_due = new fees + BBF.
                     year_s = str(structure.academic_year or "")
                     term_s = str(structure.period_name or "Term 1")
-                    arrears_inv = None
-                    outstanding = student_outstanding(
-                        student, exclude_year=year_s or None, exclude_term=term_s or None
+                    outstanding = (
+                        student_outstanding(
+                            student,
+                            exclude_year=year_s or None,
+                            exclude_term=term_s or None,
+                        )
+                        if carry
+                        else Decimal("0")
                     )
+
+                    try:
+                        regenerate_invoices_for_assignment(assignment)
+                    except Exception as e:
+                        print(f"[returning-bill] invoice regen {student.id}: {e}")
+
+                    from apps.finance.models import Invoice as InvModel
+
+                    period_inv = (
+                        InvModel.objects.filter(fee_assignment=assignment)
+                        .order_by("-generated_at", "-id")
+                        .first()
+                    )
+                    arrears_inv = None
                     if carry and outstanding > 0:
                         arrears_inv = carry_forward_outstanding(
                             student,
                             academic_year=year_s,
                             term=term_s,
-                            note=f"Balance carried when billing returning student ({structure.name})",
+                            note=(
+                                f"Balance brought forward when billing "
+                                f"({structure.name})"
+                            ),
                             user=user,
+                            fold_into_invoice=period_inv,  # None → standalone arrears invoice
                         )
-
-                    try:
-                        regenerate_invoices_for_assignment(assignment)
-                    except Exception as e:
-                        # Still keep assignment even if regen partially fails
-                        print(f"[returning-bill] invoice regen {student.id}: {e}")
 
                     # Optional transport by route (distance-based term fee)
                     include_transport = str(
@@ -247,7 +263,15 @@ class ReturningStudentsBillView(APIView):
                             "name": f"{student.first_name or ''} {student.last_name or ''}".strip(),
                             "structure": structure.name,
                             "outstanding_before_carry": float(outstanding),
-                            "arrears_invoice": getattr(arrears_inv, "invoice_number", None),
+                            "invoice_number": getattr(
+                                (arrears_inv or period_inv), "invoice_number", None
+                            ),
+                            "invoice_amount_due": float(
+                                getattr(arrears_inv or period_inv, "amount_due", 0) or 0
+                            )
+                            if (arrears_inv or period_inv)
+                            else None,
+                            "carry_included": float(outstanding or 0),
                             "transport": transport_meta,
                         }
                     )
