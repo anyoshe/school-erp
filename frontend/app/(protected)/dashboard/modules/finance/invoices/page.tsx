@@ -61,7 +61,6 @@ type InvoiceDetail = Invoice & {
     is_waived?: boolean;
     discount_amount?: number;
   }>;
-  student?: Invoice["student"] & { admission_number?: string };
 };
 
 const INVOICE_PRINT_CSS = `
@@ -617,7 +616,7 @@ ${html}
                     : overdue
                       ? "Overdue"
                       : "Pending";
-                  const studentName = `${inv.student?.first_name || ""} ${inv.student?.last_name || ""}`.trim();
+                  const studentName = invoiceStudentName(inv);
                   const lines =
                     Array.isArray(inv.lines) && inv.lines.length > 0
                       ? inv.lines
@@ -647,7 +646,7 @@ ${html}
                         <div>
                           <p className="lbl">Admission no.</p>
                           <p className="val">
-                            {(inv.student as any)?.admission_number || "—"}
+                            {invoiceAdmission(inv) || "—"}
                           </p>
                         </div>
                         <div>
