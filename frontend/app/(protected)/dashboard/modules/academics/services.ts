@@ -666,6 +666,7 @@ export async function fetchClassReportCards(params: {
   academic_year?: number;
   term?: number;
   section?: number;
+  stream?: number;
 }) {
   const { data } = await api.get("/assessments/report-cards/", { params });
   return data as { count: number; cards: ReportCard[] };
@@ -696,6 +697,7 @@ export type MarksMatrix = {
   grade_level: { id: number; name: string };
   subject: { id: number | string; name: string };
   section_id?: string | number | null;
+  stream_id?: string | number | null;
   grading_system: string;
   passing_mark: number;
   columns: MarksMatrixColumn[];
@@ -710,6 +712,7 @@ export async function fetchMarksMatrix(params: {
   grade_level: number;
   subject: number | string;
   section?: number | string;
+  stream?: number | string;
   sort?: string;
 }) {
   const { data } = await api.get("/assessments/marks-matrix/", { params });
@@ -722,6 +725,7 @@ export async function createDefaultAssessmentPlan(params: {
   grade_level: number;
   subject: number | string;
   section?: number | string;
+  stream?: number | string;
 }) {
   const { data } = await api.post("/assessments/assessment-plans/default/", params);
   return data as { created: number; assessment_names: string[] };
@@ -734,6 +738,7 @@ export async function saveMarksMatrix(
     grade_level: number;
     subject: number | string;
     section?: number | string;
+    stream?: number | string;
   },
   marks: {
     student: string;
@@ -767,6 +772,7 @@ export async function downloadMarksCsvTemplate(params: {
   grade_level: number;
   subject: number | string;
   section?: number | string;
+  stream?: number | string;
 }) {
   const res = await api.get("/assessments/marks-import/", {
     params,
@@ -782,6 +788,7 @@ export async function importMarksCsv(
     grade_level: number;
     subject: number | string;
     section?: number | string;
+    stream?: number | string;
   },
   file: File
 ) {
@@ -792,6 +799,7 @@ export async function importMarksCsv(
   form.append("grade_level", String(params.grade_level));
   form.append("subject", String(params.subject));
   if (params.section) form.append("section", String(params.section));
+  if (params.stream) form.append("stream", String(params.stream));
   const { data } = await api.post("/assessments/marks-import/", form, {
     headers: { "Content-Type": "multipart/form-data" },
     params, // also on query for _resolve_context
