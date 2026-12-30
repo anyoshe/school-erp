@@ -84,11 +84,28 @@ class Command(BaseCommand):
                         bal = Decimal("0")
                     balance += bal
 
-                if balance > 0:
-                    new_status = "PENDING_CLEARANCE"
-                elif inv_qs.exists():
+                # PENDING_CLEARANCE = awaiting first finance clearance only.
+                # Do NOT put ACTIVE learners back on clearance for unpaid invoices;
+                # those balances belong on the invoice list.
+                total_paid = Decimal("0")
+                for inv in inv_qs:
+                    try:
+                        total_paid += Decimal(str(getattr(inv, "amount_paid", 0) or 0))
+                    except Exception:
+                        pass
+
+                if student.status == "PENDING_CLEARANCE":
+                    if total_paid > 0:
+                        # Partial or full payment → active; remainder stays on invoices
+                        new_status = "ACTIVE"
+                    elif balance <= 0 and inv_qs.exists():
+                        # Billed with zero balance (waived / fully covered)
+                        new_status = "ACTIVE"
+                    else:
+                        new_status = "PENDING_CLEARANCE"
+                elif student.status == "ACTIVE":
                     new_status = "ACTIVE"
-                elif student.fee_structure_id:
+                elif student.fee_structure_id and not inv_qs.exists():
                     new_status = "PENDING_CLEARANCE"
                 else:
                     new_status = student.status

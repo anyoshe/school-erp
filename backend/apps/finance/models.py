@@ -578,7 +578,9 @@ class Payment(models.Model):
             self.invoice.refresh_from_db(fields=['amount_paid', 'amount_due', 'late_fee_applied'])
             self.invoice.save(update_fields=['balance', 'is_paid', 'paid_at', 'school'])
 
-            # Finance clearance: first school-fee payment activates the student
+            # Finance clearance: any school-fee payment activates the student.
+            # Remaining balance stays on invoices — do NOT keep them on the
+            # clearance list (PENDING_CLEARANCE is for first clearance only).
             try:
                 student = getattr(self.invoice, "student", None)
                 if student is not None and getattr(student, "status", None) == "PENDING_CLEARANCE":

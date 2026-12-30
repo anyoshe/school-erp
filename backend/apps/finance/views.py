@@ -1435,6 +1435,14 @@ class PaymentViewSet(viewsets.ModelViewSet):
             inv.refresh_from_db(fields=["amount_paid", "amount_due", "balance", "is_paid"])
         except Exception:
             pass
+        # Ensure clearance → active even if model hook was skipped
+        try:
+            student = getattr(inv, "student", None)
+            if student is not None and getattr(student, "status", None) == "PENDING_CLEARANCE":
+                student.status = "ACTIVE"
+                student.save(update_fields=["status"])
+        except Exception:
+            pass
         return Response(
             {
                 "id": str(payment.id),
