@@ -819,7 +819,20 @@ class TimetableEntry(models.Model):
         School, on_delete=models.CASCADE, related_name="timetable_entries"
     )
     section = models.ForeignKey(
-        Section, on_delete=models.CASCADE, related_name="timetable_entries"
+        Section,
+        on_delete=models.CASCADE,
+        related_name="timetable_entries",
+        null=True,
+        blank=True,
+        help_text="Legacy educational-section grid — prefer stream.",
+    )
+    stream = models.ForeignKey(
+        Stream,
+        on_delete=models.CASCADE,
+        related_name="timetable_entries",
+        null=True,
+        blank=True,
+        help_text="Class stream for this timetable cell.",
     )
     weekday = models.PositiveSmallIntegerField(choices=Weekday.choices)
     period = models.ForeignKey(
@@ -854,11 +867,14 @@ class TimetableEntry(models.Model):
 
     class Meta:
         ordering = ["weekday", "period__order"]
+        # Legacy unique on section kept for old rows; stream uniqueness via migration constraint
         unique_together = ("section", "weekday", "period", "academic_year")
         indexes = [
             models.Index(fields=["school", "section"]),
+            models.Index(fields=["school", "stream"]),
             models.Index(fields=["school", "weekday"]),
         ]
 
     def __str__(self):
-        return f"{self.section_id} D{self.weekday} {self.period_id}"
+        target = self.stream_id or self.section_id
+        return f"{target} D{self.weekday} {self.period_id}"
