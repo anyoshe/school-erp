@@ -32,6 +32,7 @@ class StudentAttendanceSerializer(serializers.ModelSerializer):
     admission_number = serializers.CharField(source="student.admission_number", read_only=True)
     grade_name = serializers.CharField(source="grade_level.name", read_only=True, default=None)
     section_name = serializers.CharField(source="section.name", read_only=True, default=None)
+    stream_name = serializers.CharField(source="stream.name", read_only=True, default=None)
 
     class Meta:
         model = StudentAttendance
@@ -48,6 +49,8 @@ class StudentAttendanceSerializer(serializers.ModelSerializer):
             "grade_name",
             "section",
             "section_name",
+            "stream",
+            "stream_name",
             "recorded_by",
             "updated_at",
         ]

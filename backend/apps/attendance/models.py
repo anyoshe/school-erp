@@ -74,6 +74,15 @@ class StudentAttendance(models.Model):
         null=True,
         blank=True,
         related_name="attendance_records",
+        help_text="Legacy educational stage — prefer stream.",
+    )
+    stream = models.ForeignKey(
+        "academics.Stream",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="attendance_records",
+        help_text="Class stream for this attendance mark.",
     )
 
     recorded_by = models.ForeignKey(

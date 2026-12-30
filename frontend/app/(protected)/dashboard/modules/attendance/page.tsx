@@ -28,6 +28,7 @@ type GradeLevel = {
   name: string;
   order: number;
   sections?: { id: number; name: string }[];
+  streams?: { id: number; name: string; is_active?: boolean }[];
   student_count?: number;
 };
 
@@ -37,6 +38,8 @@ type SheetRow = {
   full_name: string;
   section_id?: string | null;
   section_name?: string | null;
+  stream_id?: string | null;
+  stream_name?: string | null;
   status: string | null;
   notes: string;
   attendance_id?: string | null;
@@ -74,7 +77,7 @@ export default function AttendancePage() {
   const [tab, setTab] = useState<"mark" | "reports">("mark");
   const [date, setDate] = useState(todayISO);
   const [gradeId, setGradeId] = useState<number | "">("");
-  const [sectionId, setSectionId] = useState<number | "">("");
+  const [streamId, setStreamId] = useState<number | "">("");
   const [rows, setRows] = useState<SheetRow[]>([]);
   const [marks, setMarks] = useState<Record<string, Status>>({});
   const [loadingSheet, setLoadingSheet] = useState(false);
@@ -103,7 +106,7 @@ export default function AttendancePage() {
   );
 
   const selectedGrade = grades.find((g) => g.id === gradeId);
-  const sections = selectedGrade?.sections || [];
+  const streams = (selectedGrade?.streams || []).filter((s) => (s as any).is_active !== false);
 
   const summaryQ = useQuery({
     queryKey: ["attendance-summary", currentSchool?.id, date],
@@ -158,7 +161,7 @@ export default function AttendancePage() {
         params: {
           date,
           grade_level: gradeId,
-          ...(sectionId ? { section: sectionId } : {}),
+          ...(streamId ? { stream: streamId } : {}),
         },
       });
       const list = (data.students || []) as SheetRow[];
@@ -185,7 +188,7 @@ export default function AttendancePage() {
     } finally {
       setLoadingSheet(false);
     }
-  }, [date, gradeId, sectionId]);
+  }, [date, gradeId, streamId]);
 
   useEffect(() => {
     if (tab !== "mark") return;
@@ -194,7 +197,7 @@ export default function AttendancePage() {
       setRows([]);
       setMarks({});
     }
-  }, [gradeId, sectionId, date, loadSheet, tab]);
+  }, [gradeId, streamId, date, loadSheet, tab]);
 
   const setAll = (status: Status) => {
     const next: Record<string, Status> = {};
@@ -225,7 +228,7 @@ export default function AttendancePage() {
       const { data } = await api.post("/attendance/sheet/", {
         date,
         grade_level: gradeId,
-        section: sectionId || undefined,
+        stream: streamId || undefined,
         marks: payloadMarks,
       });
       const notes = data.notifications || [];
@@ -328,7 +331,7 @@ export default function AttendancePage() {
                     value={gradeId === "" ? "" : String(gradeId)}
                     onChange={(e) => {
                       setGradeId(e.target.value ? Number(e.target.value) : "");
-                      setSectionId("");
+                      setStreamId("");
                     }}
                   >
                     <option value="">Select class…</option>
@@ -344,12 +347,12 @@ export default function AttendancePage() {
                   <Label>Section (optional)</Label>
                   <select
                     className="w-full mt-1 h-10 rounded-md border border-input bg-background px-3 text-sm"
-                    value={sectionId === "" ? "" : String(sectionId)}
-                    onChange={(e) => setSectionId(e.target.value ? Number(e.target.value) : "")}
-                    disabled={!sections.length}
+                    value={streamId === "" ? "" : String(streamId)}
+                    onChange={(e) => setStreamId(e.target.value ? Number(e.target.value) : "")}
+                    disabled={!gradeId}
                   >
-                    <option value="">All sections</option>
-                    {sections.map((s) => (
+                    <option value="">All streams</option>
+                    {streams.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.name}
                       </option>
@@ -398,7 +401,7 @@ export default function AttendancePage() {
                 <div className="text-center py-12 space-y-2">
                   <Users className="h-10 w-10 mx-auto text-muted-foreground" />
                   <p className="text-sm text-muted-foreground">
-                    No learners in this class{sectionId ? " / section" : ""}.
+                    No learners in this class{streamId ? " / stream" : ""}.
                   </p>
                 </div>
               ) : (
@@ -409,7 +412,7 @@ export default function AttendancePage() {
                         <th className="px-3 py-2 w-10">#</th>
                         <th className="px-3 py-2">Adm #</th>
                         <th className="px-3 py-2">Name</th>
-                        <th className="px-3 py-2">Section</th>
+                        <th className="px-3 py-2">Stream</th>
                         <th className="px-3 py-2">Status</th>
                       </tr>
                     </thead>
@@ -421,7 +424,7 @@ export default function AttendancePage() {
                             <td className="px-3 py-2 text-muted-foreground">{i + 1}</td>
                             <td className="px-3 py-2 font-mono text-xs">{r.admission_number || "—"}</td>
                             <td className="px-3 py-2 font-medium">{r.full_name}</td>
-                            <td className="px-3 py-2">{r.section_name || "—"}</td>
+                            <td className="px-3 py-2">{r.stream_name || r.section_name || "—"}</td>
                             <td className="px-3 py-2">
                               <div className="flex flex-wrap gap-1">
                                 {(Object.keys(STATUS_META) as Status[]).map((st) => {

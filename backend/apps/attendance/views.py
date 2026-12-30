@@ -53,17 +53,20 @@ class StudentAttendanceViewSet(ModelViewSet):
 
     def get_queryset(self):
         qs = StudentAttendance.objects.select_related(
-            "student", "grade_level", "section", "recorded_by"
+            "student", "grade_level", "section", "stream", "recorded_by"
         ).filter(school_id__in=accessible_school_ids(self.request))
         day = self.request.query_params.get("date")
         grade = self.request.query_params.get("grade_level")
         section = self.request.query_params.get("section")
+        stream = self.request.query_params.get("stream")
         student = self.request.query_params.get("student")
         if day:
             qs = qs.filter(date=day)
         if grade:
             qs = qs.filter(grade_level_id=grade)
-        if section:
+        if stream:
+            qs = qs.filter(stream_id=stream)
+        elif section:
             qs = qs.filter(section_id=section)
         if student:
             qs = qs.filter(student_id=student)
@@ -83,8 +86,8 @@ class StudentAttendanceViewSet(ModelViewSet):
 
 class ClassAttendanceSheetView(APIView):
     """
-    GET  ?date=&grade_level=&section=  → roster + existing marks
-    POST { date, grade_level, section?, marks: [{student_id, status, notes?}] }
+    GET  ?date=&grade_level=&stream=  → roster + existing marks
+    POST { date, grade_level, stream?, marks: [{student_id, status, notes?}] }
     """
 
     permission_classes = [IsAuthenticated]
@@ -96,12 +99,13 @@ class ClassAttendanceSheetView(APIView):
 
         day = request.query_params.get("date") or str(date_cls.today())
         grade_id = request.query_params.get("grade_level")
+        stream_id = request.query_params.get("stream") or request.query_params.get("stream_id")
         section_id = request.query_params.get("section")
         if not grade_id:
             return Response({"detail": "grade_level is required"}, status=400)
 
         from apps.students.models import Student
-        from apps.academics.models import GradeLevel, Section
+        from apps.academics.models import GradeLevel, Section, Stream
 
         grade = GradeLevel.objects.filter(pk=grade_id, school=school).first()
         if not grade:
@@ -109,17 +113,22 @@ class ClassAttendanceSheetView(APIView):
         if not grade:
             return Response({"detail": "Grade not found"}, status=404)
 
+        stream = None
+        if stream_id:
+            stream = Stream.objects.filter(pk=stream_id, grade_level=grade).first()
         section = None
-        if section_id:
+        if section_id and not stream:
             section = Section.objects.filter(pk=section_id, grade_level=grade).first()
 
         students = (
             Student.objects.filter(school=school, current_class=grade)
             .exclude(status__in=["TRANSFERRED", "WITHDRAWN", "GRADUATED"])
-            .select_related("section")
+            .select_related("section", "stream")
             .order_by("last_name", "first_name")
         )
-        if section:
+        if stream:
+            students = students.filter(stream=stream)
+        elif section:
             students = students.filter(section=section)
 
         existing = {
@@ -145,6 +154,8 @@ class ClassAttendanceSheetView(APIView):
                     "full_name": f"{s.first_name or ''} {s.last_name or ''}".strip(),
                     "section_id": str(s.section_id) if s.section_id else None,
                     "section_name": s.section.name if s.section_id and s.section else None,
+                    "stream_id": str(s.stream_id) if s.stream_id else None,
+                    "stream_name": s.stream.name if s.stream_id and s.stream else None,
                     "status": st,
                     "notes": att.notes if att else "",
                     "attendance_id": str(att.id) if att else None,
@@ -155,6 +166,9 @@ class ClassAttendanceSheetView(APIView):
             {
                 "date": day,
                 "grade": {"id": grade.id, "name": grade.name},
+                "stream": (
+                    {"id": stream.id, "name": stream.name} if stream else None
+                ),
                 "section": (
                     {"id": section.id, "name": section.name} if section else None
                 ),
@@ -171,6 +185,7 @@ class ClassAttendanceSheetView(APIView):
 
         day = request.data.get("date") or str(date_cls.today())
         grade_id = request.data.get("grade_level")
+        stream_id = request.data.get("stream") or request.data.get("stream_id")
         section_id = request.data.get("section")
         marks = request.data.get("marks") or []
         if not grade_id:
@@ -179,11 +194,14 @@ class ClassAttendanceSheetView(APIView):
             return Response({"detail": "marks list is required"}, status=400)
 
         from apps.students.models import Student
-        from apps.academics.models import GradeLevel, Section
+        from apps.academics.models import GradeLevel, Section, Stream
 
         grade = GradeLevel.objects.filter(pk=grade_id, school=school).first()
         if not grade:
             return Response({"detail": "Grade not found"}, status=404)
+        stream = None
+        if stream_id:
+            stream = Stream.objects.filter(pk=stream_id, grade_level=grade).first()
         section = None
         if section_id:
             section = Section.objects.filter(pk=section_id, grade_level=grade).first()
@@ -211,6 +229,7 @@ class ClassAttendanceSheetView(APIView):
                     "notes": (row.get("notes") or "")[:255],
                     "grade_level": grade or student.current_class,
                     "section": section or student.section,
+                    "stream": stream or getattr(student, "stream", None),
                     "recorded_by": request.user,
                 },
             )
