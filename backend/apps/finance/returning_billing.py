@@ -178,6 +178,24 @@ class ReturningStudentsBillView(APIView):
                         except Exception:
                             pass
 
+                    # Carry prior arrears BEFORE creating the new period invoice.
+                    # Otherwise the new bill is treated as outstanding and closed via TRANSFER,
+                    # producing a fake Paid term invoice + Pending arrears for the same amount.
+                    year_s = str(structure.academic_year or "")
+                    term_s = str(structure.period_name or "Term 1")
+                    arrears_inv = None
+                    outstanding = student_outstanding(
+                        student, exclude_year=year_s or None, exclude_term=term_s or None
+                    )
+                    if carry and outstanding > 0:
+                        arrears_inv = carry_forward_outstanding(
+                            student,
+                            academic_year=year_s,
+                            term=term_s,
+                            note=f"Balance carried when billing returning student ({structure.name})",
+                            user=user,
+                        )
+
                     try:
                         regenerate_invoices_for_assignment(assignment)
                     except Exception as e:
@@ -211,8 +229,8 @@ class ReturningStudentsBillView(APIView):
                             student,
                             route,
                             user=user,
-                            academic_year=str(structure.academic_year or ""),
-                            term=str(structure.period_name or ""),
+                            academic_year=year_s,
+                            term=term_s,
                             amount_override=amount_override,
                             bill=True,
                         )
@@ -223,16 +241,6 @@ class ReturningStudentsBillView(APIView):
                             "line_id": str(line.id) if line else None,
                         }
 
-                    arrears_inv = None
-                    outstanding = student_outstanding(student)
-                    if carry and outstanding > 0:
-                        arrears_inv = carry_forward_outstanding(
-                            student,
-                            academic_year=structure.academic_year or "",
-                            term=structure.period_name or "Term 1",
-                            note=f"Balance carried when billing returning student ({structure.name})",
-                            user=user,
-                        )
                     billed.append(
                         {
                             "student_id": str(student.id),

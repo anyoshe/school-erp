@@ -7,13 +7,19 @@ from django.db import transaction
 from django.db.models import Sum
 
 
-def student_outstanding(student) -> Decimal:
+def student_outstanding(student, *, exclude_year: str | None = None, exclude_term: str | None = None) -> Decimal:
+    """Sum unpaid balances. Optionally exclude invoices for a target year/term (new bill period)."""
     from .models import Invoice
-    total = (
-        Invoice.objects.filter(student=student, is_paid=False)
-        .aggregate(t=Sum("balance"))["t"]
-        or Decimal("0")
-    )
+    qs = Invoice.objects.filter(student=student, is_paid=False)
+    if exclude_year:
+        qs = qs.exclude(academic_year=str(exclude_year)[:9])
+    if exclude_term:
+        # Keep arrears lines that may share term label only if year differs; when both set exclude exact match
+        if exclude_year:
+            qs = qs.exclude(academic_year=str(exclude_year)[:9], term=str(exclude_term)[:20])
+        else:
+            qs = qs.exclude(term=str(exclude_term)[:20])
+    total = qs.aggregate(t=Sum("balance"))["t"] or Decimal("0")
     return max(Decimal("0"), Decimal(str(total)))
 
 
@@ -101,14 +107,19 @@ def carry_forward_outstanding(
     )
 
     if close_source_invoices:
-        open_invoices = Invoice.objects.filter(student=student, is_paid=False).exclude(id=inv.id)
-        for old in open_invoices:
-            bal = Decimal(str(old.balance or 0))
+        # Never close the brand-new period's invoices — only prior balances
+        open_invoices = (
+            Invoice.objects.filter(student=student, is_paid=False)
+            .exclude(id=inv.id)
+            .exclude(academic_year=str(academic_year)[:9], term=str(term)[:20])
+        )
+        for old_inv in open_invoices:
+            bal = Decimal(str(old_inv.balance or 0))
             if bal <= 0:
                 continue
             Payment.objects.create(
                 school=student.school,
-                invoice=old,
+                invoice=old_inv,
                 amount=bal,
                 payment_method="TRANSFER",
                 reference_number=f"BF-{inv.invoice_number}"[:100],
