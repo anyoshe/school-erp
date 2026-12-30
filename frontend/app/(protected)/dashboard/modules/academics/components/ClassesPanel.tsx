@@ -182,7 +182,8 @@ export function ClassesPanel({
   const sectionAssignMut = useMutation({
     mutationFn: (payload: {
       grade_level_id: number;
-      section_id: number;
+      section_id?: number;
+      stream_id?: number;
       only_unassigned?: boolean;
     }) => assignStudentsToSection(payload),
     onSuccess: (data) => {
@@ -484,31 +485,31 @@ export function ClassesPanel({
           <DialogFooter className="flex-col sm:flex-row gap-2 sm:justify-between items-stretch sm:items-center">
             <div className="flex flex-wrap gap-2">
               {register &&
-                (register.grade.sections || []).map((sec) => (
+                (register.grade.streams || []).map((st: any) => (
                   <Button
-                    key={`reg-assign-${sec.id}`}
+                    key={`reg-assign-${st.id}`}
                     type="button"
                     size="sm"
                     variant="secondary"
                     disabled={sectionAssignMut.isPending}
                     onClick={() => {
-                      const onlyUnassigned = !register.sectionId;
+                      const onlyUnassigned = !register.streamId;
                       const msg = onlyUnassigned
-                        ? `Assign all ${register.grade.name} learners with no section to "${sec.name}"?`
-                        : `Move all learners in this register view into section "${sec.name}"?`;
+                        ? `Assign all ${register.grade.name} learners with no stream to "${st.name}"?`
+                        : `Move all learners in this register view into stream "${st.name}"?`;
                       if (!confirm(msg)) return;
                       sectionAssignMut.mutate(
                         {
                           grade_level_id: register.grade.id,
-                          section_id: sec.id,
+                          stream_id: st.id,
                           only_unassigned: onlyUnassigned,
                         },
                         {
                           onSuccess: () => {
                             openRegister(
                               register.grade,
-                              register.sectionId,
-                              register.sectionName
+                              register.streamId,
+                              register.streamName
                             );
                           },
                         }
@@ -518,7 +519,7 @@ export function ClassesPanel({
                     {sectionAssignMut.isPending ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" />
                     ) : null}
-                    Assign to {sec.name}
+                    Assign to {st.name}
                   </Button>
                 ))}
             </div>
