@@ -26,7 +26,9 @@ import {
 
 type Invoice = {
   id: string;
-  student: { id: string; first_name: string; last_name: string };
+  student?: { id: string; first_name?: string; last_name?: string; admission_number?: string } | string;
+  student_name?: string;
+  student_admission?: string;
   invoice_number: string;
   amount_due: number;
   amount_paid: number;
@@ -219,16 +221,34 @@ ${html}
     }
   };
 
+  const invoiceStudentName = (inv: Invoice) => {
+    if (inv.student_name?.trim()) return inv.student_name.trim();
+    const s = inv.student;
+    if (s && typeof s === "object") {
+      return `${s.first_name || ""} ${s.last_name || ""}`.trim();
+    }
+    return "—";
+  };
+
+  const invoiceAdmission = (inv: Invoice) => {
+    if (inv.student_admission?.trim()) return inv.student_admission.trim();
+    const s = inv.student;
+    if (s && typeof s === "object" && s.admission_number) return s.admission_number;
+    return "";
+  };
+
   const applyFilters = () => {
+
     let filtered = invoices;
 
     // Search filter
     if (searchQuery) {
+      const q = searchQuery.toLowerCase();
       filtered = filtered.filter(
         (inv) =>
-          inv.student.first_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          inv.student.last_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          inv.invoice_number.toLowerCase().includes(searchQuery.toLowerCase())
+          invoiceStudentName(inv).toLowerCase().includes(q) ||
+          invoiceAdmission(inv).toLowerCase().includes(q) ||
+          inv.invoice_number.toLowerCase().includes(q)
       );
     }
 
@@ -446,8 +466,8 @@ ${html}
               <table className="w-full text-sm">
                 <thead className="border-b">
                   <tr>
-                    <th className="text-left py-2 px-3">Invoice #</th>
                     <th className="text-left py-2 px-3">Student</th>
+                    <th className="text-left py-2 px-3">Admission #</th>
                     <th className="text-left py-2 px-3">Term</th>
                     <th className="text-right py-2 px-3">Amount Due</th>
                     <th className="text-right py-2 px-3">Amount Paid</th>
@@ -463,9 +483,14 @@ ${html}
 
                     return (
                       <tr key={invoice.id} className="border-b hover:bg-gray-50">
-                        <td className="py-3 px-3 font-medium">{invoice.invoice_number}</td>
                         <td className="py-3 px-3">
-                          {invoice.student.first_name} {invoice.student.last_name}
+                          <div className="font-medium">{invoiceStudentName(invoice)}</div>
+                          <div className="text-[11px] text-muted-foreground font-mono mt-0.5">
+                            {invoice.invoice_number}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono text-xs">
+                          {invoiceAdmission(invoice) || "—"}
                         </td>
                         <td className="py-3 px-3 text-sm">
                           {invoice.term} {invoice.academic_year}
