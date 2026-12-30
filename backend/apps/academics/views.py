@@ -959,7 +959,7 @@ def _cbc_default_requirements():
 
 
 class ClassRegisterView(APIView):
-    """Roster for a grade level (optional section filter)."""
+    """Roster for a grade level (optional stream filter — class group)."""
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -967,11 +967,14 @@ class ClassRegisterView(APIView):
         if not school:
             return Response({"detail": "No school selected"}, status=400)
         grade_id = request.query_params.get("grade_level") or request.query_params.get("grade")
+        stream_id = request.query_params.get("stream") or request.query_params.get("stream_id")
+        # Legacy param still accepted but ignored for filtering if stream is present
         section_id = request.query_params.get("section")
         if not grade_id:
             return Response({"detail": "grade_level is required"}, status=400)
 
-        from apps.academics.models import GradeLevel, Section as SecModel
+        from apps.academics.models import GradeLevel, Stream as StreamModel, Section as SecModel
+        from apps.academics.streams import ensure_default_stream
         from apps.students.models import Student
 
         grade = GradeLevel.objects.filter(pk=grade_id, school=school).first()
@@ -980,9 +983,12 @@ class ClassRegisterView(APIView):
         if not grade:
             return Response({"detail": "Grade not found"}, status=404)
 
-        section = None
-        if section_id:
-            section = SecModel.objects.filter(pk=section_id, grade_level=grade).first()
+        stream = None
+        if stream_id:
+            stream = StreamModel.objects.filter(pk=stream_id, grade_level=grade).first()
+        elif section_id:
+            # Old clients sent section; map grade to its default stream for class roster
+            stream = ensure_default_stream(grade)
 
         qs = (
             Student.objects.filter(school=school, current_class=grade)
@@ -990,8 +996,8 @@ class ClassRegisterView(APIView):
             .select_related("current_class", "section", "stream")
             .order_by("last_name", "first_name")
         )
-        if section:
-            qs = qs.filter(section=section)
+        if stream:
+            qs = qs.filter(stream=stream)
 
         rows = []
         for s in qs[:500]:
@@ -1006,20 +1012,27 @@ class ClassRegisterView(APIView):
                 "status": s.status or "",
                 "section_id": str(s.section_id) if s.section_id else None,
                 "section_name": s.section.name if s.section_id and s.section else None,
+                "stream_id": str(s.stream_id) if s.stream_id else None,
                 "stream_name": s.stream.name if s.stream_id and s.stream else None,
                 "admission_date": str(s.admission_date) if getattr(s, "admission_date", None) else None,
             })
 
         return Response({
             "grade": {"id": grade.id, "name": grade.name},
+            "stream": {
+                "id": stream.id,
+                "name": stream.name,
+                "capacity": stream.capacity,
+            } if stream else None,
+            # legacy key for older UI
             "section": {
-                "id": section.id,
-                "name": section.name,
-            } if section else None,
+                "id": stream.id,
+                "name": stream.name,
+                "capacity": stream.capacity,
+            } if stream else None,
             "count": len(rows),
             "students": rows,
         })
-
 
 
 class GradeLevelSubjectViewSet(viewsets.ModelViewSet):

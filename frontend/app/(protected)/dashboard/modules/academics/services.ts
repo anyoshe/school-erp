@@ -243,16 +243,20 @@ export type ClassRegisterStudent = {
 
 export async function fetchClassRegister(params: {
   grade_level: number | string;
+  stream?: number | string | null;
+  /** @deprecated use stream */
   section?: number | string | null;
 }) {
   const { data } = await api.get("/academics/class-register/", {
     params: {
       grade_level: params.grade_level,
-      ...(params.section ? { section: params.section } : {}),
+      ...(params.stream ? { stream: params.stream } : {}),
+      ...(params.section && !params.stream ? { section: params.section } : {}),
     },
   });
   return data as {
     grade: { id: number; name: string };
+    stream: { id: number; name: string; capacity?: number } | null;
     section: { id: number; name: string; capacity?: number } | null;
     count: number;
     students: ClassRegisterStudent[];
@@ -381,7 +385,7 @@ export async function fetchStudentsByGrade(gradeLevelId: number) {
 
 export async function assignStudentsToSection(payload: {
   grade_level_id: number;
-  section_id: number;
+  section_id?: number;
   stream_id?: number;
   student_ids?: string[];
   only_unassigned?: boolean;

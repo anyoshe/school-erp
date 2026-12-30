@@ -97,8 +97,8 @@ export function ClassesPanel({
   const [streamCapacity, setStreamCapacity] = useState("40");
   const [register, setRegister] = useState<{
     grade: GradeLevel;
-    sectionId?: number | null;
-    sectionName?: string | null;
+    streamId?: number | null;
+    streamName?: string | null;
   } | null>(null);
   const [roster, setRoster] = useState<ClassRegisterStudent[]>([]);
   const [rosterLoading, setRosterLoading] = useState(false);
@@ -188,34 +188,34 @@ export function ClassesPanel({
     onSuccess: (data) => {
       toast.success(
         data.updated
-          ? `Moved ${data.updated} learner(s) into section ${data.section}`
+          ? `Moved ${data.updated} learner(s) into stream ${data.stream || data.section}`
           : "No learners needed updating"
       );
       onRefresh();
     },
     onError: (err: any) => {
-      toast.error(err?.response?.data?.detail || "Could not assign section");
+      toast.error(err?.response?.data?.detail || "Could not assign stream");
     },
   });
 
   const openRegister = async (
     grade: GradeLevel,
-    sectionId?: number | null,
-    sectionName?: string | null
+    streamId?: number | null,
+    streamName?: string | null
   ) => {
-    setRegister({ grade, sectionId, sectionName });
+    setRegister({ grade, streamId, streamName });
     setRosterLoading(true);
     setRoster([]);
     try {
       const data = await fetchClassRegister({
         grade_level: grade.id,
-        section: sectionId,
+        stream: streamId,
       });
       setRoster(data.students || []);
       setRosterMeta({
         count: data.count || 0,
-        title: data.section
-          ? `${data.grade.name} — ${data.section.name}`
+        title: (data.stream || data.section)
+          ? `${data.grade.name} — ${(data.stream || data.section)!.name}`
           : data.grade.name,
       });
     } catch {
@@ -229,7 +229,7 @@ export function ClassesPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap justify-between items-center gap-2">
         <p className="text-textMuted text-sm">
-          Grades, educational sections & streamss are where learners sit. Open a register to see who is enrolled.
+          Grades, educational sections & streams are where learners sit. Open a register to see who is enrolled.
         </p>
         <Button className="bg-primary hover:bg-primary-700" onClick={() => setOpen(true)} disabled={!curricula.length}>
           <Plus className="h-4 w-4 mr-2" /> Grade level
@@ -316,7 +316,7 @@ export function ClassesPanel({
 
                   <div className="flex flex-wrap gap-2 pt-1">
                     <Button size="sm" variant="outline" onClick={() => openRegister(g, null, null)}>
-                      Class register
+                      Class register (all streams)
                     </Button>
                     {sections.length === 0 ? <Button size="sm" variant="outline" onClick={() => { setSectionFor(g); setSecName(suggestSection(g)); }}><Plus className="h-3.5 w-3.5 mr-1" /> Set educational section</Button> : null}
                     <Button size="sm" variant="outline" onClick={() => setStreamFor(g)}>
@@ -327,10 +327,18 @@ export function ClassesPanel({
                   <div className="flex flex-wrap gap-1.5 items-center text-xs">
                     <span className="font-medium text-muted-foreground">Streams:</span>
                     {streams.length ? streams.map((stream: any) => (
-                      <Badge key={stream.id} variant="outline">
-                        {stream.name}
-                        {stream.capacity != null ? ` · ${stream.student_count ?? 0}/${stream.capacity}` : (stream.student_count != null ? ` · ${stream.student_count}` : "")}
-                      </Badge>
+                      <button
+                        key={stream.id}
+                        type="button"
+                        className="inline-flex"
+                        onClick={() => openRegister(g, stream.id, stream.name)}
+                        title="Open class register for this stream"
+                      >
+                        <Badge variant="outline" className="cursor-pointer hover:bg-primary/10">
+                          {stream.name}
+                          {stream.capacity != null ? ` · ${stream.student_count ?? 0}/${stream.capacity}` : (stream.student_count != null ? ` · ${stream.student_count}` : "")}
+                        </Badge>
+                      </button>
                     )) : <span className="text-muted-foreground">None — add streams for class groups &amp; capacity</span>}
                   </div>
                 </CardContent>
@@ -429,7 +437,7 @@ export function ClassesPanel({
           <DialogHeader>
             <DialogTitle>
               Class register — {rosterMeta.title || register?.grade.name}
-              {register?.sectionName ? "" : register ? " (all sections)" : ""}
+              {register?.streamName ? "" : register ? " (all streams)" : ""}
             </DialogTitle>
           </DialogHeader>
           {rosterLoading ? (

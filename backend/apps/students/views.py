@@ -468,16 +468,17 @@ class StudentViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=["post"], url_path="assign-section")
     def assign_section(self, request):
         """
-        Place learners into a section (and optional stream) within a grade.
+        Place learners into a stream (class group). Educational section is optional.
         Body: {
           grade_level_id: required,
-          section_id: required,
-          stream_id?: optional,
-          student_ids?: list — if omitted, all in grade (respecting only_unassigned),
-          only_unassigned?: true (default) — only students with no section yet
+          stream_id: preferred (class),
+          section_id: optional stage,
+          student_ids?: list,
+          only_unassigned?: true (default) — only students with no stream yet
         }
         """
         from apps.academics.models import GradeLevel, Section, Stream
+        from apps.academics.streams import ensure_default_stream
 
         school = selected_school(request)
         if not school:
@@ -489,9 +490,11 @@ class StudentViewSet(viewsets.ModelViewSet):
         student_ids = request.data.get("student_ids") or []
         only_unassigned = request.data.get("only_unassigned", True) is not False
 
-        if not grade_id or not section_id:
+        if not grade_id:
+            return Response({"detail": "grade_level_id is required"}, status=400)
+        if not stream_id and not section_id:
             return Response(
-                {"detail": "grade_level_id and section_id are required"},
+                {"detail": "stream_id (or legacy section_id) is required"},
                 status=400,
             )
 
@@ -499,13 +502,6 @@ class StudentViewSet(viewsets.ModelViewSet):
             grade = GradeLevel.objects.get(id=grade_id, school=school)
         except GradeLevel.DoesNotExist:
             return Response({"detail": "Grade not found"}, status=404)
-        try:
-            section = Section.objects.get(id=section_id, grade_level=grade)
-        except Section.DoesNotExist:
-            return Response(
-                {"detail": "Section not found for this grade"},
-                status=404,
-            )
 
         stream = None
         if stream_id:
@@ -513,6 +509,15 @@ class StudentViewSet(viewsets.ModelViewSet):
                 stream = Stream.objects.get(id=stream_id, grade_level=grade)
             except Stream.DoesNotExist:
                 return Response({"detail": "Stream not found for this grade"}, status=404)
+        else:
+            stream = ensure_default_stream(grade)
+
+        section = None
+        if section_id:
+            try:
+                section = Section.objects.get(id=section_id, grade_level=grade)
+            except Section.DoesNotExist:
+                section = None
 
         qs = (
             self.get_queryset()
@@ -522,22 +527,24 @@ class StudentViewSet(viewsets.ModelViewSet):
         if student_ids:
             qs = qs.filter(id__in=student_ids)
         elif only_unassigned:
-            qs = qs.filter(section__isnull=True)
+            qs = qs.filter(stream__isnull=True)
 
         updated = 0
         for student in qs:
-            student.section = section
+            fields = []
+            if section is not None:
+                student.section = section
+                fields.append("section")
             if stream is not None:
                 student.stream = stream
-            fields = ["section"]
-            if stream is not None:
                 fields.append("stream")
-            student.save(update_fields=fields)
-            updated += 1
+            if fields:
+                student.save(update_fields=fields)
+                updated += 1
 
         return Response({
             "grade": grade.name,
-            "section": section.name,
+            "section": section.name if section else None,
             "stream": stream.name if stream else None,
             "updated": updated,
             "only_unassigned": only_unassigned and not student_ids,
