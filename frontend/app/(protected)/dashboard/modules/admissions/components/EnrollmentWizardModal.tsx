@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import api from "@/utils/api";
 import { cn } from "@/lib/utils";
 import { Application, classAppliedId, classAppliedName } from "@/types/admission";
+import ApplicationChargePanel from "./ApplicationChargePanel";
 
 interface Props {
   open: boolean;
@@ -1673,52 +1674,16 @@ export default function EnrollmentWizardModal({
               </div>
             </div>
 
-            <div className="rounded-xl border bg-slate-50 p-4 text-sm space-y-2">
-              <p className="font-medium">Pre-enrollment fees (interview / admission)</p>
-              <p className="text-muted-foreground text-xs">
-                These must already be marked paid, waived, or not applicable earlier in the
-                pipeline. School term fees are <strong>not</strong> collected here.
-              </p>
-              {chargesLoading ? (
-                <p className="text-xs text-muted-foreground">Loading charge status…</p>
-              ) : applicationCharges?.length ? (
-                <ul className="divide-y rounded-lg border bg-white">
-                  {applicationCharges
-                    .filter((c: any) => {
-                      if (String(c.charge_type).toUpperCase() === "INTERVIEW") {
-                        if (c.policy === "NOT_APPLICABLE") return false;
-                        if (Number(c.amount_due || 0) <= 0 && Number(c.amount_paid || 0) <= 0)
-                          return false;
-                      }
-                      return true;
-                    })
-                    .map((c: any) => (
-                    <li key={c.id || c.charge_type} className="flex justify-between px-3 py-2 text-sm">
-                      <span>
-                        {c.charge_type === "INTERVIEW"
-                          ? "Interview fee"
-                          : c.charge_type === "ADMISSION"
-                            ? "Admission fee"
-                            : c.charge_type}
-                        {c.policy ? ` · ${c.policy}` : ""}
-                      </span>
-                      <span className="font-medium">
-                        {c.policy === "WAIVED" || c.policy === "NOT_APPLICABLE"
-                          ? c.policy
-                          : Number(c.amount_paid || 0) > 0
-                            ? `Paid ${Number(c.amount_paid).toLocaleString()}`
-                            : `Due ${Number(c.amount_due || 0).toLocaleString()}`}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  No interview/admission charge rows — treat as not applicable if your school
-                  does not charge them.
-                </p>
-              )}
-            </div>
+                        <ApplicationChargePanel
+              applicationId={applicationId}
+              types={["INTERVIEW", "ADMISSION"]}
+              initialCharges={applicationCharges as any}
+              currencySymbol={currentSchool?.currency_display || "KSh"}
+              title="Pre-enrollment fees (interview / admission)"
+              description="Mark each fee as paid, waived, discounted, or not applicable before finishing enrollment. Term fees are collected later in Finance → Clearance."
+              required
+            />
+
 
             <label className="flex items-start gap-3 rounded-xl border p-4 cursor-pointer hover:bg-slate-50">
               <input

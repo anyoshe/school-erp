@@ -418,25 +418,47 @@ class ApplicationViewSet(viewsets.ModelViewSet):
         if application.student:
             return Response({"detail": "Already enrolled."}, status=400)
 
-        # Optional: block enroll until admission charge satisfied
+        # Block enroll until applicable pre-enrollment charges are satisfied
         school = application.school
-        if getattr(school, "require_admission_fee_before_enroll", False):
-            from .models import ApplicationCharge
-            adm = application.charges.filter(
-                charge_type=ApplicationCharge.ChargeType.ADMISSION
-            ).first()
-            if adm and not adm.is_satisfied:
-                return Response(
-                    {
-                        "detail": "Admission fee is not satisfied (pay, waive, or mark N/A before enroll).",
-                        "charge": {
-                            "policy": adm.policy,
-                            "amount_due": str(adm.amount_due),
-                            "amount_paid": str(adm.amount_paid),
-                        },
-                    },
-                    status=400,
-                )
+        from .models import ApplicationCharge
+        try:
+            _ensure_application_charges(application)
+        except Exception:
+            pass
+        require_fees = bool(getattr(school, "require_admission_fee_before_enroll", False))
+        pending = []
+        if require_fees:
+            for charge in application.charges.all():
+                if charge.is_satisfied:
+                    continue
+                pending.append(charge)
+
+        if pending:
+            labels = {
+                ApplicationCharge.ChargeType.ADMISSION: "Admission fee",
+                ApplicationCharge.ChargeType.INTERVIEW: "Interview fee",
+            }
+            names = [labels.get(c.charge_type, c.charge_type) for c in pending]
+            return Response(
+                {
+                    "detail": (
+                        f"{' and '.join(names)} not satisfied "
+                        "(pay, waive, or mark N/A before enroll)."
+                    ),
+                    "charges": [
+                        {
+                            "charge_type": c.charge_type,
+                            "policy": c.policy,
+                            "amount_due": str(c.amount_due),
+                            "amount_paid": str(c.amount_paid),
+                            "decision_made": c.decision_made,
+                            "is_satisfied": c.is_satisfied,
+                        }
+                        for c in pending
+                    ],
+                },
+                status=400,
+            )
 
 
         # Build wizard_data from request.data while preserving repeated form fields

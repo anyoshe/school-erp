@@ -655,15 +655,22 @@ class ApplicationCharge(models.Model):
 
     @property
     def is_satisfied(self) -> bool:
-        # Must be an explicit staff decision, not just default N/A
-        if not self.decision_made:
-            return False
+        """True when fee is resolved: paid in full, waived, N/A, or staff decision with zero due."""
+        from decimal import Decimal
+        due = Decimal(str(self.amount_due or 0))
+        paid = Decimal(str(self.amount_paid or 0))
+        # Fully paid always counts (even if decision_made was never toggled)
+        if due > 0 and paid >= due:
+            return True
         if self.policy in (
             self.Policy.WAIVED,
             self.Policy.NOT_APPLICABLE,
         ):
-            return True
-        return self.amount_paid >= self.amount_due
+            # Zero due after waive/N/A — accept if decision made OR due is already zero
+            return bool(self.decision_made) or due <= 0
+        if not self.decision_made:
+            return False
+        return paid >= due
 
     def recompute_due(self):
         from decimal import Decimal
