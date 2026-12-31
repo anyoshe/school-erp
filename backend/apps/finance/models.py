@@ -578,6 +578,16 @@ class Payment(models.Model):
             self.invoice.refresh_from_db(fields=['amount_paid', 'amount_due', 'late_fee_applied'])
             self.invoice.save(update_fields=['balance', 'is_paid', 'paid_at', 'school'])
 
+            # Reconcile the complete admission account, including invoices left
+            # on legacy duplicate Student rows. A receipt always reduces the
+            # student's oldest outstanding charges first.
+            try:
+                from apps.finance.carryover import reconcile_admission_invoice_balances
+                reconcile_admission_invoice_balances(self.invoice.student)
+                self.invoice.refresh_from_db()
+            except Exception as exc:
+                print(f"[finance] admission balance reconciliation failed: {exc}")
+
             # Finance clearance: any school-fee payment activates the student.
             # Remaining balance stays on invoices — do NOT keep them on the
             # clearance list (PENDING_CLEARANCE is for first clearance only).

@@ -127,16 +127,16 @@ export default function OpeningBalancesPage() {
           <Scale className="h-6 w-6 text-violet-700" /> Opening balances
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
-          Record arrears from paper books or another system as a proper invoice. Use this when a
-          learner joins mid-stream or migrates in with a balance — not for day-to-day fee payments
-          (use Payments).
+          Record arrears from paper books or another system. Entries for the same admission number
+          are added to one opening invoice, and later receipts reduce the student’s unified balance.
+          Use Payments for day-to-day fee collections.
         </p>
       </div>
 
       <div className="grid lg:grid-cols-2 gap-4">
         <Card className="rounded-2xl border">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">New opening balance</CardTitle>
+            <CardTitle className="text-base">Add to opening balance</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
             <div>
@@ -231,7 +231,7 @@ export default function OpeningBalancesPage() {
               onClick={submit}
             >
               {submitting ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
-              Post opening balance
+              Add balance to student account
             </Button>
           </CardContent>
         </Card>

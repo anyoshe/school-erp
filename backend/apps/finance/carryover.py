@@ -19,7 +19,13 @@ def student_outstanding(
     """Sum unpaid balances. Optionally exclude a target year/term (the new bill period)."""
     from .models import Invoice
 
-    qs = Invoice.objects.filter(student=student, is_paid=False)
+    # Admission number is the finance identity. Older imports can leave invoices
+    # attached to a duplicate Student row, so include those records as well.
+    qs = Invoice.objects.filter(
+        school_id=student.school_id,
+        student__admission_number__iexact=(student.admission_number or "").strip(),
+        is_paid=False,
+    )
     if exclude_year and exclude_term:
         qs = qs.exclude(
             academic_year=str(exclude_year)[:9],
@@ -73,7 +79,11 @@ def close_prior_open_invoices(
     from .models import Invoice, Payment
 
     qs = (
-        Invoice.objects.filter(student=student, is_paid=False)
+        Invoice.objects.filter(
+            school_id=student.school_id,
+            student__admission_number__iexact=(student.admission_number or "").strip(),
+            is_paid=False,
+        )
         .exclude(academic_year=str(exclude_year)[:9], term=str(exclude_term)[:20])
     )
     closed = Decimal("0")
@@ -234,3 +244,40 @@ def carry_forward_outstanding(
         )
 
     return inv
+
+
+@transaction.atomic
+def reconcile_admission_invoice_balances(student):
+    """Rebuild all invoice paid/balance fields for a student's admission account.
+
+    Payments are applied oldest invoice first across all legacy Student rows
+    sharing the school and admission number. This keeps the account balance
+    coherent even when a receipt was posted against a newer or duplicate invoice.
+    """
+    from .models import Invoice, Payment
+
+    invoices = list(
+        Invoice.objects.select_for_update()
+        .filter(
+            school_id=student.school_id,
+            student__admission_number__iexact=(student.admission_number or "").strip(),
+        )
+        .order_by("generated_at", "id")
+    )
+    total_payments = Payment.objects.filter(invoice__in=invoices).aggregate(
+        total=Sum("amount")
+    )["total"] or Decimal("0")
+    remaining = Decimal(str(total_payments))
+
+    for invoice in invoices:
+        due = Decimal(str(invoice.current_total_due or 0))
+        applied = min(due, remaining)
+        remaining -= applied
+        invoice.amount_paid = applied
+        invoice.balance = max(Decimal("0"), due - applied)
+        invoice.is_paid = invoice.balance == 0
+        if not invoice.is_paid:
+            invoice.paid_at = None
+        invoice.save(update_fields=["amount_paid", "balance", "is_paid", "paid_at", "school"])
+
+    return max(Decimal("0"), sum((Decimal(str(i.current_total_due or 0)) for i in invoices), Decimal("0")) - Decimal(str(total_payments)))
