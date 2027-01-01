@@ -19,6 +19,7 @@ type Row = {
   grade_name: string;
   outstanding: number;
   needs_billing: boolean;
+  already_billed?: boolean;
   structure_name?: string | null;
 };
 
@@ -418,7 +419,9 @@ export default function ReturningStudentsBillingPage() {
                       <td className="px-3 py-2 font-medium">{r.name}</td>
                       <td className="px-3 py-2">{r.grade_name}</td>
                       <td className="px-3 py-2 text-muted-foreground">
-                        {r.needs_billing ? (
+                        {r.already_billed ? (
+                          <span className="text-emerald-700">Already invoiced</span>
+                        ) : r.needs_billing ? (
                           <span className="text-amber-700">Needs structure</span>
                         ) : (
                           r.structure_name || "—"

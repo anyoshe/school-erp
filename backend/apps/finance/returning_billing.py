@@ -11,6 +11,41 @@ from rest_framework.views import APIView
 from apps.school.support import selected_school
 
 
+def has_invoice_for_structure_period(assignment, structure, academic_year):
+    if not assignment or not structure or not structure.period_name:
+        return False
+    if str(structure.academic_year or "") != str(academic_year or ""):
+        return False
+
+    from apps.finance.models import Invoice
+
+    return Invoice.objects.filter(
+        school_id=assignment.student.school_id,
+        student__admission_number__iexact=(
+            assignment.student.admission_number or ""
+        ).strip(),
+        academic_year=str(academic_year)[:9],
+        term=str(structure.period_name)[:20],
+    ).exists()
+
+
+def new_invoice_for_structure_period(
+    assignment,
+    *,
+    academic_year,
+    term,
+    existing_invoice_ids=(),
+):
+    from apps.finance.models import Invoice
+
+    invoices = Invoice.objects.filter(
+        fee_assignment=assignment,
+        academic_year=academic_year,
+        term=term,
+    ).exclude(pk__in=existing_invoice_ids)
+    return invoices.order_by("installment_number", "id").first()
+
+
 class ReturningStudentsView(APIView):
     """
     List ACTIVE learners enrolled for a year (typically after promotion)
@@ -78,7 +113,12 @@ class ReturningStudentsView(APIView):
                 grade_pk = s.current_class_id
                 grade_name = getattr(s.current_class, "name", "") or ""
             matched = bool(structure and structure_grade_id and structure_grade_id == grade_pk)
-            needs_billing = not matched
+            already_billed = has_invoice_for_structure_period(
+                assignment,
+                structure,
+                year.name,
+            )
+            needs_billing = not matched and not already_billed
             # Also need billing if no structure at all
             if structure is None:
                 needs_billing = True
@@ -94,6 +134,7 @@ class ReturningStudentsView(APIView):
                 "grade_name": grade_name,
                 "enrollment_id": str(enrollment_id) if enrollment_id else None,
                 "has_matching_structure": matched,
+                "already_billed": already_billed,
                 "structure_name": structure.name if structure else None,
                 "structure_id": str(structure.id) if structure else None,
                 "outstanding": float(outstanding),
@@ -213,7 +254,48 @@ class ReturningStudentsBillView(APIView):
 
         for student in students:
             try:
+                existing_assignment = getattr(student, "fee_assignment", None)
+                if has_invoice_for_structure_period(
+                    existing_assignment,
+                    structure,
+                    structure.academic_year,
+                ):
+                    errors.append(
+                        {
+                            "student_id": str(student.id),
+                            "detail": (
+                                f"Already invoiced for {structure.period_name} "
+                                f"{structure.academic_year}"
+                            ),
+                        }
+                    )
+                    continue
+
                 with transaction.atomic():
+                    # Snapshot debt before creating an assignment: its post-save
+                    # signal can immediately generate a current-period invoice.
+                    year_s = str(structure.academic_year or "")
+                    term_s = str(structure.period_name or "Term 1")
+                    outstanding = student_outstanding(student) if carry else Decimal("0")
+                    source_invoice_ids = (
+                        list(
+                            Invoice.objects.filter(
+                                school_id=student.school_id,
+                                student__admission_number__iexact=(
+                                    student.admission_number or ""
+                                ).strip(),
+                                is_paid=False,
+                            ).values_list("id", flat=True)
+                        )
+                        if carry
+                        else None
+                    )
+                    existing_invoice_ids = list(
+                        Invoice.objects.filter(
+                            fee_assignment__student=student
+                        ).values_list("pk", flat=True)
+                    )
+
                     assignment, created = StudentFeeAssignment.objects.update_or_create(
                         student=student,
                         defaults={
@@ -250,36 +332,16 @@ class ReturningStudentsBillView(APIView):
 
                     # Measure prior unpaid, generate structure invoice, then fold
                     # carry-over onto the SAME invoice so amount_due = new fees + BBF.
-                    year_s = str(structure.academic_year or "")
-                    term_s = str(structure.period_name or "Term 1")
-                    outstanding = student_outstanding(student) if carry else Decimal("0")
-                    source_invoice_ids = (
-                        list(
-                            Invoice.objects.filter(
-                                school_id=student.school_id,
-                                student__admission_number__iexact=(
-                                    student.admission_number or ""
-                                ).strip(),
-                                is_paid=False,
-                            ).values_list("id", flat=True)
-                        )
-                        if carry
-                        else None
-                    )
-
                     regenerate_invoices_for_assignment(
                         assignment,
                         preserve_existing=not created,
                     )
 
-                    period_inv = (
-                        Invoice.objects.filter(
-                            fee_assignment=assignment,
-                            academic_year=year_s,
-                            term=term_s,
-                        )
-                        .order_by("installment_number", "id")
-                        .first()
+                    period_inv = new_invoice_for_structure_period(
+                        assignment,
+                        academic_year=year_s,
+                        term=term_s,
+                        existing_invoice_ids=existing_invoice_ids,
                     )
                     arrears_inv = None
                     if carry and outstanding > 0:

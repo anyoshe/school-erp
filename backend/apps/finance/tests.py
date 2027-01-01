@@ -20,6 +20,10 @@ from apps.school.models import School
 from apps.students.models import Student
 
 from .clearance import find_fee_structure
+from .returning_billing import (
+    has_invoice_for_structure_period,
+    new_invoice_for_structure_period,
+)
 from .serializers import (
     FeeItemLiteSerializer,
     FeeStructureItemWriteSerializer,
@@ -290,4 +294,34 @@ class ReturningBillingCarryoverTests(TestCase):
                 description__icontains="Balance brought forward"
             ).values_list("amount", flat=True).get(),
             400,
+        )
+
+    def test_selects_new_invoice_not_an_existing_same_period_invoice(self):
+        new_invoice = Invoice.objects.create(
+            student=self.student,
+            fee_assignment=self.assignment,
+            school=self.school,
+            installment_number=2,
+            due_date=date(2026, 2, 15),
+            term="Term 1",
+            academic_year="2026",
+            amount_due=1200,
+        )
+
+        selected = new_invoice_for_structure_period(
+            self.assignment,
+            academic_year="2026",
+            term="Term 1",
+            existing_invoice_ids=[self.old_invoice.pk],
+        )
+
+        self.assertEqual(selected.pk, new_invoice.pk)
+
+    def test_lists_a_student_as_already_billed_for_the_structure_period(self):
+        self.assertTrue(
+            has_invoice_for_structure_period(
+                self.assignment,
+                self.current_structure,
+                "2026",
+            )
         )
