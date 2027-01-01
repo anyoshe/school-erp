@@ -54,7 +54,7 @@ export default function OpeningBalancesPage() {
   const [studentId, setStudentId] = useState("");
   const [amount, setAmount] = useState("");
   const [academicYear, setAcademicYear] = useState(String(new Date().getFullYear()));
-  const [term, setTerm] = useState("Opening");
+  const [term, setTerm] = useState("Term 1");
   const [dueDate, setDueDate] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -95,19 +95,24 @@ export default function OpeningBalancesPage() {
     if (!Number.isFinite(n) || n <= 0) return toast.error("Enter a valid amount");
     setSubmitting(true);
     try {
+      const selected = students.find((s) => String(s.id) === String(studentId));
       const { data } = await api.post(
         "/finance/opening-balances/",
         {
           student_id: studentId,
+          admission_number: selected?.admission_number || undefined,
           amount: n,
           academic_year: academicYear,
           term,
           due_date: dueDate || undefined,
           notes,
+          unify: true,
         },
         { headers }
       );
-      toast.success(`Opening balance posted · ${data.invoice_number || "invoice created"}`);
+      toast.success(
+        `Unified invoice ${data.invoice_number || ""} · balance KES ${Number(data.balance || 0).toLocaleString()}`
+      );
       setRecent((prev) => [data, ...prev].slice(0, 8));
       setAmount("");
       setNotes("");
@@ -128,7 +133,7 @@ export default function OpeningBalancesPage() {
         </h1>
         <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
           Record arrears from paper books or another system. Entries for the same admission number
-          are added to one opening invoice, and later receipts reduce the student’s unified balance.
+          are added to the student’s structure / term invoice (matched by admission number). Multiple open invoices are merged into one; payments reduce that same balance.
           Use Payments for day-to-day fee collections.
         </p>
       </div>

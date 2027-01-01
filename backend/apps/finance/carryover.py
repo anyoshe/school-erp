@@ -246,6 +246,120 @@ def carry_forward_outstanding(
     return inv
 
 
+
+
+def invoices_for_admission(student):
+    """All invoices for this school + admission number (covers duplicate student rows)."""
+    from .models import Invoice
+
+    adm = (getattr(student, "admission_number", None) or "").strip()
+    if not adm:
+        return Invoice.objects.filter(student=student)
+    return Invoice.objects.filter(
+        school_id=student.school_id,
+        student__admission_number__iexact=adm,
+    )
+
+
+def find_primary_open_invoice(student, *, academic_year=None, term=None):
+    """Prefer an unpaid structure invoice for the period; else any open invoice for admission #."""
+    from .models import Invoice
+
+    qs = invoices_for_admission(student).filter(is_paid=False).order_by("generated_at", "id")
+    year = (str(academic_year or "").strip())[:9] or None
+    term_s = (str(term or "").strip())[:20] or None
+
+    if year and term_s:
+        hit = qs.filter(academic_year=year, term=term_s).exclude(term__iexact="Opening").first()
+        if hit:
+            return hit
+        hit = qs.filter(academic_year=year, term=term_s).first()
+        if hit:
+            return hit
+    if year:
+        hit = qs.filter(academic_year=year).exclude(term__iexact="Opening").first()
+        if hit:
+            return hit
+    # Prefer non-Opening term invoices (structure bills)
+    hit = qs.exclude(term__iexact="Opening").first()
+    if hit:
+        return hit
+    return qs.first()
+
+
+@transaction.atomic
+def unify_open_invoices_for_student(
+    student,
+    *,
+    academic_year=None,
+    term=None,
+    user=None,
+    note: str = "",
+):
+    """
+    Merge all unpaid invoices for this admission number into one primary invoice.
+
+    Line items are copied onto the primary; other open invoices are closed via
+    TRANSFER so the list shows a single pending balance.
+    """
+    from .models import Invoice, InvoiceLine, Payment
+
+    open_qs = list(
+        invoices_for_admission(student)
+        .filter(is_paid=False)
+        .select_for_update()
+        .order_by("generated_at", "id")
+    )
+    if len(open_qs) <= 1:
+        return open_qs[0] if open_qs else None
+
+    primary = find_primary_open_invoice(
+        student, academic_year=academic_year, term=term
+    )
+    if primary is None or primary not in open_qs:
+        primary = open_qs[0]
+
+    for inv in open_qs:
+        if inv.id == primary.id:
+            continue
+        # Move lines onto primary
+        for line in InvoiceLine.objects.filter(invoice=inv):
+            InvoiceLine.objects.create(
+                invoice=primary,
+                item=line.item,
+                description=(line.description or "")[:200],
+                amount=line.amount,
+            )
+            primary.amount_due = Decimal(str(primary.amount_due or 0)) + Decimal(
+                str(line.amount or 0)
+            )
+        bal = Decimal(str(inv.balance or 0))
+        if bal > 0:
+            Payment.objects.create(
+                school=student.school,
+                invoice=inv,
+                amount=bal,
+                payment_method="TRANSFER",
+                reference_number=f"UNIFY-{primary.invoice_number}"[:100],
+                notes=(note or f"Unified into {primary.invoice_number}")[:255],
+            )
+        else:
+            inv.is_paid = True
+            inv.balance = Decimal("0")
+            inv.save(update_fields=["is_paid", "balance"])
+
+    primary.balance = max(
+        Decimal("0"),
+        Decimal(str(primary.current_total_due or 0))
+        - Decimal(str(primary.amount_paid or 0)),
+    )
+    primary.is_paid = primary.balance == 0
+    primary.save(update_fields=["amount_due", "balance", "is_paid"])
+    reconcile_admission_invoice_balances(student)
+    primary.refresh_from_db()
+    return primary
+
+
 @transaction.atomic
 def reconcile_admission_invoice_balances(student):
     """Rebuild all invoice paid/balance fields for a student's admission account.

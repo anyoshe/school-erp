@@ -9,7 +9,7 @@ from .lunch_views import (
     LunchSuggestAmountView,
     LunchProgramRosterView,
 )
-from .opening_balances import OpeningBalanceView
+from .opening_balances import OpeningBalanceView, UnifyInvoicesView
 from rest_framework.routers import DefaultRouter
 from .views import (
     IncomeReceiptListView,
@@ -52,6 +52,7 @@ urlpatterns = [
     path('returning-students/', ReturningStudentsView.as_view(), name='returning-students'),
     path('returning-students/bill/', ReturningStudentsBillView.as_view(), name='returning-students-bill'),
     path('opening-balances/', OpeningBalanceView.as_view(), name='opening-balances'),
+    path('unify-invoices/', UnifyInvoicesView.as_view(), name='unify-invoices'),
     path('awaiting-clearance/', AwaitingClearanceView.as_view(), name='awaiting-clearance'),
     path('clearance-optional-items/', ClearanceOptionalItemsView.as_view(), name='clearance-optional-items'),
     path('awaiting-clearance/<uuid:student_id>/add-item/', ClearanceAddItemView.as_view(), name='clearance-add-item'),
