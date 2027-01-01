@@ -5,7 +5,7 @@ from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase, TestCase
 
-from apps.academics.models import Curriculum, GradeLevel
+from apps.academics.models import AcademicYear, Curriculum, GradeLevel
 from apps.finance.carryover import carry_forward_outstanding, student_outstanding
 from apps.finance.models import (
     FeeCategory,
@@ -18,6 +18,7 @@ from apps.finance.models import (
 )
 from apps.school.models import School
 from apps.students.models import Student
+from apps.students.promotion import promote_student
 
 from .clearance import find_fee_structure
 from .returning_billing import (
@@ -325,3 +326,45 @@ class ReturningBillingCarryoverTests(TestCase):
                 "2026",
             )
         )
+
+    def test_promotion_folds_arrears_into_new_invoice_and_preserves_old_receipts(self):
+        self.assignment.fee_structure = self.previous_structure
+        self.assignment.save(update_fields=["fee_structure"])
+        self.student.current_class = self.previous_structure.grade_level
+        self.student.save(update_fields=["current_class"])
+        year = AcademicYear.objects.create(
+            school=self.school,
+            name="2026",
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 12, 31),
+            is_active=True,
+        )
+
+        result = promote_student(
+            self.student,
+            academic_year=year,
+            target_grade=self.current_structure.grade_level,
+            fee_structure=self.current_structure,
+        )
+
+        self.old_invoice.refresh_from_db()
+        new_invoice = Invoice.objects.get(
+            fee_assignment=self.assignment,
+            academic_year="2026",
+            term="Term 1",
+            installment_number=2,
+        )
+        self.assertEqual(self.old_invoice.balance, 0)
+        self.assertTrue(self.old_invoice.is_paid)
+        self.assertEqual(
+            self.old_invoice.payments.filter(payment_method="CASH").count(),
+            1,
+        )
+        self.assertEqual(new_invoice.amount_due, 1600)
+        self.assertEqual(
+            new_invoice.lines.filter(
+                description__icontains="Balance brought forward"
+            ).values_list("amount", flat=True).get(),
+            400,
+        )
+        self.assertEqual(result["invoice_amount_due"], "1600.00")

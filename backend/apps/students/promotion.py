@@ -54,27 +54,38 @@ def promote_student(
       GRADUATE → status GRADUATED, no new active enrollment
 
     Fee rules:
-      - Snapshot unpaid balances BEFORE any invoice regeneration (regen deletes
-        old invoices and used to wipe arrears for PENDING_CLEARANCE learners).
-      - Carry that amount into the new period (folded into the new structure
-        invoice when one is created, otherwise a BBF invoice).
+      - Snapshot unpaid balances before billing changes and preserve existing
+        invoices and payment history when assigning a new structure.
+      - Carry that snapshot into the new period invoice, or a standalone BBF
+        invoice when no new structure invoice is available.
       - After promotion, learners are ACTIVE; remaining debt lives on invoices
         (clearance queue is for first finance clearance after admission).
     """
     from apps.finance.carryover import (
-        attach_balance_brought_forward,
         carry_forward_outstanding,
         student_outstanding,
     )
-    from apps.finance.models import Invoice
+    from apps.finance.models import Invoice, StudentFeeAssignment
     from .models import Enrollment
 
     action = (action or "PROMOTE").upper()
     year_name = getattr(academic_year, "name", None) or str(academic_year)
     term_label = carry_term_label or "Term 1"
 
-    # Snapshot arrears before anything deletes invoices
-    outstanding_before = student_outstanding(student)
+    outstanding_before = student_outstanding(student) if carry_fees else Decimal("0")
+    source_invoice_ids = (
+        list(
+            Invoice.objects.filter(
+                school_id=student.school_id,
+                student__admission_number__iexact=(
+                    student.admission_number or ""
+                ).strip(),
+                is_paid=False,
+            ).values_list("id", flat=True)
+        )
+        if carry_fees
+        else None
+    )
 
     # Deactivate prior active enrollments
     Enrollment.objects.filter(student=student, is_active=True).update(is_active=False)
@@ -89,6 +100,8 @@ def promote_student(
                 academic_year=year_name,
                 term="Arrears",
                 note="Balance at graduation",
+                outstanding_amount=outstanding_before,
+                source_invoice_ids=source_invoice_ids,
                 user=user,
             )
         return {
@@ -110,6 +123,15 @@ def promote_student(
                 action="GRADUATE",
                 carry_fees=carry_fees,
                 user=user,
+            )
+
+    if fee_structure is not None:
+        if fee_structure.school_id != student.school_id:
+            raise ValidationError("Fee structure must belong to the student's school.")
+        if fee_structure.grade_level_id != getattr(new_grade, "id", None):
+            raise ValidationError(
+                f"Fee structure {fee_structure.name} is not for "
+                f"the promoted grade {getattr(new_grade, 'name', '')}."
             )
 
     enrollment, _ = Enrollment.objects.update_or_create(
@@ -144,51 +166,91 @@ def promote_student(
 
     period_inv = None
     if fee_structure is not None:
-        from apps.finance.models import StudentFeeAssignment
         from apps.finance.signals import regenerate_invoices_for_assignment
 
-        assignment, _ = StudentFeeAssignment.objects.update_or_create(
+        existing_assignment = StudentFeeAssignment.objects.filter(
+            student=student
+        ).first()
+        structure_changed = (
+            existing_assignment is None
+            or existing_assignment.fee_structure_id != fee_structure.pk
+        )
+        year_s = str(fee_structure.academic_year or "")
+        term_s = str(fee_structure.period_name or "")
+        has_target_period_invoice = bool(
+            existing_assignment
+            and Invoice.objects.filter(
+                fee_assignment=existing_assignment,
+                academic_year=year_s,
+                term=term_s,
+            ).exists()
+        )
+        existing_invoice_ids = list(
+            Invoice.objects.filter(fee_assignment__student=student).values_list(
+                "pk", flat=True
+            )
+        )
+
+        assignment, created = StudentFeeAssignment.objects.update_or_create(
             student=student,
             defaults={
                 "fee_structure": fee_structure,
                 "assigned_by": user,
             },
         )
-        try:
-            # WARNING: deletes existing invoices on this assignment — arrears
-            # must be re-attached from outstanding_before snapshot below.
-            regenerate_invoices_for_assignment(assignment)
-        except Exception as e:
-            print(f"[promote] invoice regen: {e}")
+        if not created and (structure_changed or not has_target_period_invoice):
+            regenerate_invoices_for_assignment(
+                assignment,
+                preserve_existing=True,
+            )
         student.fee_structure = fee_structure
         student.save(update_fields=["fee_structure"])
         period_inv = (
-            Invoice.objects.filter(fee_assignment=assignment)
-            .order_by("-generated_at", "-id")
+            Invoice.objects.filter(
+                fee_assignment=assignment,
+                academic_year=year_s,
+                term=term_s,
+            )
+            .exclude(pk__in=existing_invoice_ids)
+            .order_by("installment_number", "id")
             .first()
         )
+        if period_inv is None and has_target_period_invoice:
+            period_inv = (
+                Invoice.objects.filter(
+                    fee_assignment=assignment,
+                    academic_year=year_s,
+                    term=term_s,
+                )
+                .order_by("-generated_at", "-id")
+                .first()
+            )
 
     arrears = None
     if carry_fees and outstanding_before > 0:
-        if period_inv is not None:
-            # Old invoices were deleted by regen — fold snapshot onto new bill
-            attach_balance_brought_forward(
-                period_inv,
-                outstanding_before,
+        if period_inv is not None and period_inv.pk not in existing_invoice_ids:
+            arrears = carry_forward_outstanding(
+                student,
+                academic_year=period_inv.academic_year,
+                term=period_inv.term,
                 note=(
                     f"Balance brought forward on promotion "
                     f"({year_name} · was pending clearance={was_pending})"
                 ),
+                outstanding_amount=outstanding_before,
+                source_invoice_ids=source_invoice_ids,
+                fold_into_invoice=period_inv,
                 user=user,
             )
-            arrears = period_inv
-        else:
-            # No new structure invoice — dedicated BBF invoice + close prior opens
+        elif period_inv is None:
+            # No new structure invoice — use a standalone BBF invoice.
             arrears = carry_forward_outstanding(
                 student,
                 academic_year=year_name,
                 term=term_label,
                 note=f"Arrears carried into {year_name} ({action})",
+                outstanding_amount=outstanding_before,
+                source_invoice_ids=source_invoice_ids,
                 user=user,
             )
 

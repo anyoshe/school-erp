@@ -409,10 +409,12 @@ class StudentViewSet(viewsets.ModelViewSet):
           action: PROMOTE|REPEAT|GRADUATE,
           target_grade_id?: uuid,
           carry_fees?: true,
-          carry_term?: "Term 1"
+          carry_term?: "Term 1",
+          fee_structure_id?: id
         }
         """
         from apps.academics.models import AcademicYear, GradeLevel
+        from apps.finance.models import FeeStructure
         from .promotion import promote_student
 
         school = selected_school(request)
@@ -443,6 +445,16 @@ class StudentViewSet(viewsets.ModelViewSet):
             except GradeLevel.DoesNotExist:
                 return Response({"detail": "Target grade not found"}, status=404)
 
+        fee_structure = None
+        fee_structure_id = request.data.get("fee_structure_id")
+        if fee_structure_id:
+            fee_structure = FeeStructure.objects.filter(
+                pk=fee_structure_id,
+                school=school,
+            ).first()
+            if fee_structure is None:
+                return Response({"detail": "Fee structure not found"}, status=404)
+
         students = self.get_queryset().filter(id__in=ids)
         results = []
         errors = []
@@ -456,6 +468,7 @@ class StudentViewSet(viewsets.ModelViewSet):
                         target_grade=target_grade,
                         carry_fees=carry_fees,
                         carry_term_label=carry_term,
+                        fee_structure=fee_structure,
                         user=request.user,
                     )
                 )
