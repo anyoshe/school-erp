@@ -116,6 +116,9 @@ def promote_student(
         },
     )
 
+    # Keep prior class name for reverse/audit (enrollment is unique per year)
+    if student.current_class_id and new_grade and student.current_class_id != new_grade.id:
+        student.previous_grade = (student.current_class.name or "")[:50]
     student.current_class = new_grade
     if section is not None:
         student.section = section

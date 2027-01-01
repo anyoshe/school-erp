@@ -1,14 +1,13 @@
 """Move learners from one grade to another (fix wrong promotion)."""
 from django.core.management.base import BaseCommand
 from django.db import connection, transaction
-from django.db.models import Q
 
 
 class Command(BaseCommand):
     help = (
-        "Move students from one grade to another and update active enrollment. "
-        "Use --previous-grade so only learners who came from that grade are moved "
-        "(e.g. only Play Group → wrongly to PP2, not PP1 → PP2)."
+        "Move students from one grade to another. "
+        "When same-year promotion overwrote enrollment history, use "
+        "--previous-structure-grade or --list-candidates to find former Play Group."
     )
 
     def add_arguments(self, parser):
@@ -18,7 +17,20 @@ class Command(BaseCommand):
         parser.add_argument(
             "--previous-grade",
             default="",
-            help="Only move if a prior enrollment was this grade (e.g. Play Group, Playgroup)",
+            help="Prior enrollment grade name (works only if history still exists)",
+        )
+        parser.add_argument(
+            "--previous-structure-grade",
+            default="",
+            help=(
+                "Match fee structure's grade (e.g. Play / Play Group). "
+                "Useful when enrollment history was overwritten by same-year promote."
+            ),
+        )
+        parser.add_argument(
+            "--list-candidates",
+            action="store_true",
+            help="Only list students in from-grade with enrollment + structure info (no move)",
         )
         parser.add_argument("--admission-number", default="")
         parser.add_argument("--dry-run", action="store_true")
@@ -29,11 +41,13 @@ class Command(BaseCommand):
         from apps.students.models import Enrollment, Student
 
         dry = options["dry_run"]
+        list_only = options["list_candidates"]
         school_id = (options.get("school_id") or "").strip()
         adm = (options.get("admission_number") or "").strip()
         from_key = str(options["from_grade"]).strip()
         to_key = str(options["to_grade"]).strip()
         prev_key = str(options.get("previous_grade") or "").strip()
+        prev_struct_key = str(options.get("previous_structure_grade") or "").strip()
 
         schools = School.objects.all()
         if school_id:
@@ -50,65 +64,127 @@ class Command(BaseCommand):
                 return hit
             return qs.filter(name__icontains=key).order_by("order").first()
 
-        def prior_was_grade(student, prev_grade, prev_name_fallback: str) -> bool:
-            """True if any non-current enrollment matches previous grade."""
-            enrs = Enrollment.objects.filter(student=student).select_related("grade_level")
-            for e in enrs:
+        def name_matches(name: str, key: str) -> bool:
+            n = (name or "").lower()
+            k = (key or "").lower().strip()
+            if not k:
+                return False
+            if k in n:
+                return True
+            if k in ("play group", "playgroup", "play"):
+                if "play" in n and ("group" in n or "pg" in n):
+                    return True
+                if n.replace(" ", "") in ("playgroup", "play", "pg", "babyclass", "daycare"):
+                    return True
+                if "baby" in n or "day care" in n or "daycare" in n:
+                    return True
+            return False
+
+        def enrollment_grade_names(student):
+            names = []
+            for e in Enrollment.objects.filter(student=student).select_related("grade_level"):
+                if e.grade_level_id:
+                    names.append(
+                        f"{e.grade_level.name}{'*' if e.is_active else ''}"
+                    )
+            return names
+
+        def structure_grade_name(student):
+            asg = getattr(student, "fee_assignment", None)
+            fs = getattr(asg, "fee_structure", None) if asg else None
+            gl = getattr(fs, "grade_level", None) if fs else None
+            return (getattr(gl, "name", None) or "") if gl else ""
+
+        def prior_enrollment_match(student, prev_grade, prev_name: str) -> bool:
+            for e in Enrollment.objects.filter(student=student).select_related("grade_level"):
                 g = e.grade_level
                 if not g:
                     continue
-                # Skip the current (wrong) placement
                 if student.current_class_id and g.id == student.current_class_id and e.is_active:
                     continue
                 if prev_grade and g.id == prev_grade.id:
                     return True
-                name = (g.name or "").lower()
-                if prev_name_fallback and prev_name_fallback in name:
+                if name_matches(g.name, prev_name):
                     return True
-                # Common Play Group aliases
-                if prev_name_fallback in ("play group", "playgroup", "play-group"):
-                    if "play" in name and "group" in name:
-                        return True
-                    if name in ("pg", "playgroup", "play group", "baby class", "day care"):
-                        return True
             return False
+
+        def structure_match(student, key: str) -> bool:
+            return name_matches(structure_grade_name(student), key)
 
         moved = 0
         skipped = 0
+        listed = 0
+
         for school in schools:
             src = resolve_grade(school, from_key)
             dst = resolve_grade(school, to_key)
             prev = resolve_grade(school, prev_key) if prev_key else None
-            if not src or not dst:
-                self.stdout.write(
-                    f"skip {school.name}: from={src} to={dst} (check grade names under Academics)"
-                )
+            if not src:
+                self.stdout.write(f"skip {school.name}: from-grade '{from_key}' not found")
                 continue
-            if src.id == dst.id:
-                self.stdout.write(f"skip {school.name}: same grade")
+            if not list_only and not dst:
+                self.stdout.write(f"skip {school.name}: to-grade '{to_key}' not found")
                 continue
 
-            if prev_key and not prev:
-                self.stdout.write(
-                    f"note {school.name}: no exact grade match for previous '{prev_key}' "
-                    f"— will match enrollment names containing it"
-                )
+            # Show school grade ladder once for diagnosis
+            ladder = list(
+                GradeLevel.objects.filter(school=school)
+                .order_by("order")
+                .values_list("order", "name")
+            )
+            self.stdout.write(
+                f"\n=== {school.name} grades: "
+                + ", ".join(f"{o}:{n}" for o, n in ladder)
+            )
 
-            qs = Student.objects.filter(school=school, current_class=src)
+            qs = (
+                Student.objects.filter(school=school, current_class=src)
+                .select_related(
+                    "fee_assignment",
+                    "fee_assignment__fee_structure",
+                    "fee_assignment__fee_structure__grade_level",
+                )
+                .order_by("last_name", "first_name")
+            )
             if adm:
                 qs = qs.filter(admission_number__iexact=adm)
 
             for student in qs:
-                if prev_key:
-                    if not prior_was_grade(student, prev, prev_key.lower()):
-                        skipped += 1
-                        continue
+                enr_names = enrollment_grade_names(student)
+                struct_name = structure_grade_name(student)
+
+                if list_only:
+                    self.stdout.write(
+                        f"  {student.admission_number} | {student.first_name} {student.last_name} | "
+                        f"now={src.name} | previous_grade={getattr(student, 'previous_grade', None) or '—'} | "
+                        f"enrollments=[{', '.join(enr_names) or 'none'}] | "
+                        f"fee_structure_grade={struct_name or 'none'}"
+                    )
+                    listed += 1
+                    continue
+
+                ok = True
+                if prev_key or prev_struct_key:
+                    ok = False
+                    if prev_key and prior_enrollment_match(student, prev, prev_key):
+                        ok = True
+                    if prev_struct_key and structure_match(student, prev_struct_key):
+                        ok = True
+                    # Student.previous_grade field (set on newer promotions)
+                    if prev_key and name_matches(getattr(student, "previous_grade", "") or "", prev_key):
+                        ok = True
+                    if prev_key and structure_match(student, prev_key):
+                        ok = True
+
+                if not ok:
+                    skipped += 1
+                    continue
 
                 self.stdout.write(
                     f"{'[dry] ' if dry else ''}{school.name} "
                     f"{student.admission_number} {student.first_name} {student.last_name} "
-                    f"{src.name} → {dst.name}"
-                    + (f" (was {prev_key})" if prev_key else "")
+                    f"{src.name} → {dst.name} "
+                    f"[structure_grade={struct_name or '—'}; enr={','.join(enr_names) or '—'}]"
                 )
                 if dry:
                     moved += 1
@@ -137,6 +213,9 @@ class Command(BaseCommand):
                 moved += 1
             connection.close()
 
-        self.stdout.write(
-            self.style.SUCCESS(f"Done moved={moved} skipped_not_from_previous={skipped}")
-        )
+        if list_only:
+            self.stdout.write(self.style.SUCCESS(f"Listed={listed}"))
+        else:
+            self.stdout.write(
+                self.style.SUCCESS(f"Done moved={moved} skipped={skipped}")
+            )
