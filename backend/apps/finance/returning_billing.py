@@ -183,7 +183,7 @@ class ReturningStudentsBillView(APIView):
             return Response({"detail": "No school selected"}, status=400)
 
         from apps.finance.carryover import carry_forward_outstanding, student_outstanding
-        from apps.finance.models import FeeStructure, StudentFeeAssignment
+        from apps.finance.models import FeeStructure, Invoice, StudentFeeAssignment
         from apps.finance.signals import regenerate_invoices_for_assignment
         from apps.students.models import Student
 
@@ -214,7 +214,7 @@ class ReturningStudentsBillView(APIView):
         for student in students:
             try:
                 with transaction.atomic():
-                    assignment, _ = StudentFeeAssignment.objects.update_or_create(
+                    assignment, created = StudentFeeAssignment.objects.update_or_create(
                         student=student,
                         defaults={
                             "fee_structure": structure,
@@ -252,26 +252,33 @@ class ReturningStudentsBillView(APIView):
                     # carry-over onto the SAME invoice so amount_due = new fees + BBF.
                     year_s = str(structure.academic_year or "")
                     term_s = str(structure.period_name or "Term 1")
-                    outstanding = (
-                        student_outstanding(
-                            student,
-                            exclude_year=year_s or None,
-                            exclude_term=term_s or None,
+                    outstanding = student_outstanding(student) if carry else Decimal("0")
+                    source_invoice_ids = (
+                        list(
+                            Invoice.objects.filter(
+                                school_id=student.school_id,
+                                student__admission_number__iexact=(
+                                    student.admission_number or ""
+                                ).strip(),
+                                is_paid=False,
+                            ).values_list("id", flat=True)
                         )
                         if carry
-                        else Decimal("0")
+                        else None
                     )
 
-                    try:
-                        regenerate_invoices_for_assignment(assignment)
-                    except Exception as e:
-                        print(f"[returning-bill] invoice regen {student.id}: {e}")
-
-                    from apps.finance.models import Invoice as InvModel
+                    regenerate_invoices_for_assignment(
+                        assignment,
+                        preserve_existing=not created,
+                    )
 
                     period_inv = (
-                        InvModel.objects.filter(fee_assignment=assignment)
-                        .order_by("-generated_at", "-id")
+                        Invoice.objects.filter(
+                            fee_assignment=assignment,
+                            academic_year=year_s,
+                            term=term_s,
+                        )
+                        .order_by("installment_number", "id")
                         .first()
                     )
                     arrears_inv = None
@@ -284,6 +291,8 @@ class ReturningStudentsBillView(APIView):
                                 f"Balance brought forward when billing "
                                 f"({structure.name})"
                             ),
+                            outstanding_amount=outstanding,
+                            source_invoice_ids=source_invoice_ids,
                             user=user,
                             fold_into_invoice=period_inv,  # None → standalone arrears invoice
                         )

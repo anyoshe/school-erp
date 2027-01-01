@@ -1,8 +1,23 @@
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
+
+from apps.academics.models import Curriculum, GradeLevel
+from apps.finance.carryover import carry_forward_outstanding, student_outstanding
+from apps.finance.models import (
+    FeeCategory,
+    FeeItem,
+    FeeStructure,
+    FeeStructureItem,
+    Invoice,
+    Payment,
+    StudentFeeAssignment,
+)
+from apps.school.models import School
+from apps.students.models import Student
 
 from .clearance import find_fee_structure
 from .serializers import (
@@ -159,4 +174,120 @@ class FeeStructureItemWriteSerializerTests(SimpleTestCase):
         self.assertEqual(
             FeeStructureItemWriteSerializer(item).data,
             {"item": 7, "amount": "125.00"},
+        )
+
+
+class ReturningBillingCarryoverTests(TestCase):
+    def setUp(self):
+        self.school = School.objects.create(name="Carryover Test School")
+        curriculum = Curriculum.objects.create(
+            school=self.school,
+            name="Carryover Test Curriculum",
+        )
+        previous_grade = GradeLevel.objects.create(
+            school=self.school,
+            curriculum=curriculum,
+            name="PP2",
+            order=2,
+        )
+        current_grade = GradeLevel.objects.create(
+            school=self.school,
+            curriculum=curriculum,
+            name="PP1",
+            order=1,
+        )
+        category = FeeCategory.objects.create(
+            school=self.school,
+            name="Tuition",
+        )
+        item = FeeItem.objects.create(category=category, name="Tuition")
+        self.previous_structure = FeeStructure.objects.create(
+            school=self.school,
+            name="Previous grade fees",
+            grade_level=previous_grade,
+            academic_year="2026",
+            period_name="Term 1",
+        )
+        self.current_structure = FeeStructure.objects.create(
+            school=self.school,
+            name="PP1 fees",
+            grade_level=current_grade,
+            academic_year="2026",
+            period_name="Term 1",
+        )
+        FeeStructureItem.objects.create(
+            structure=self.current_structure,
+            item=item,
+            amount=1200,
+        )
+        self.student = Student.objects.create(
+            school=self.school,
+            admission_number="CARRY-001",
+            first_name="Carry",
+            last_name="Over",
+        )
+        self.assignment = StudentFeeAssignment.objects.create(
+            student=self.student,
+            fee_structure=self.previous_structure,
+        )
+        self.old_invoice = Invoice.objects.create(
+            student=self.student,
+            fee_assignment=self.assignment,
+            school=self.school,
+            installment_number=1,
+            due_date=date(2026, 1, 15),
+            term="Term 1",
+            academic_year="2026",
+            amount_due=500,
+        )
+        Payment.objects.create(
+            invoice=self.old_invoice,
+            school=self.school,
+            amount=100,
+            payment_method="CASH",
+        )
+        self.assignment.fee_structure = self.current_structure
+        self.assignment.save(update_fields=["fee_structure"])
+
+    def test_returning_bill_preserves_and_carries_open_balance(self):
+        outstanding = student_outstanding(self.student)
+        source_invoice_ids = list(
+            Invoice.objects.filter(
+                school_id=self.school.id,
+                student__admission_number__iexact=self.student.admission_number,
+                is_paid=False,
+            ).values_list("id", flat=True)
+        )
+
+        from .signals import regenerate_invoices_for_assignment
+
+        regenerate_invoices_for_assignment(
+            self.assignment,
+            preserve_existing=True,
+        )
+        current_invoice = Invoice.objects.get(
+            fee_assignment=self.assignment,
+            academic_year="2026",
+            term="Term 1",
+            installment_number=2,
+        )
+        carry_forward_outstanding(
+            self.student,
+            academic_year="2026",
+            term="Term 1",
+            outstanding_amount=outstanding,
+            source_invoice_ids=source_invoice_ids,
+            fold_into_invoice=current_invoice,
+        )
+
+        self.old_invoice.refresh_from_db()
+        current_invoice.refresh_from_db()
+        self.assertTrue(self.old_invoice.is_paid)
+        self.assertEqual(self.old_invoice.balance, 0)
+        self.assertEqual(current_invoice.amount_due, 1600)
+        self.assertEqual(
+            current_invoice.lines.filter(
+                description__icontains="Balance brought forward"
+            ).values_list("amount", flat=True).get(),
+            400,
         )

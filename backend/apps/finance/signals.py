@@ -39,8 +39,13 @@ def create_invoice_lines_for_assignment(invoice, assignment, proportion=1):
         )
 
 
-def regenerate_invoices_for_assignment(assignment, academic_year=None):
-    """Delete existing invoices and create fresh invoices for the current assignment state."""
+def regenerate_invoices_for_assignment(
+    assignment,
+    academic_year=None,
+    *,
+    preserve_existing=False,
+):
+    """Regenerate assignment invoices, optionally preserving prior billing history."""
     print(f"[INVOICE SIGNAL] Regenerating invoices for assignment {assignment.id}")
 
     structure = assignment.fee_structure
@@ -51,7 +56,17 @@ def regenerate_invoices_for_assignment(assignment, academic_year=None):
     if not academic_year or not term:
         raise ValueError("The fee structure must specify an academic year and period.")
 
-    Invoice.objects.filter(fee_assignment=assignment).delete()
+    existing_invoices = Invoice.objects.filter(fee_assignment=assignment)
+    if preserve_existing:
+        installment_offset = (
+            existing_invoices.order_by("-installment_number")
+            .values_list("installment_number", flat=True)
+            .first()
+            or 0
+        )
+    else:
+        existing_invoices.delete()
+        installment_offset = 0
 
     plan = assignment.payment_plan
     start_date = timezone.now().date()
@@ -75,6 +90,7 @@ def regenerate_invoices_for_assignment(assignment, academic_year=None):
             student=assignment.student,
             fee_assignment=assignment,
             school=assignment.student.school,
+            installment_number=installment_offset + 1,
             payment_plan=plan,
             term=term,
             academic_year=academic_year,
@@ -108,7 +124,7 @@ def regenerate_invoices_for_assignment(assignment, academic_year=None):
             fee_assignment=assignment,
             school=assignment.student.school,
             payment_plan=plan,
-            installment_number=i + 1,
+            installment_number=installment_offset + i + 1,
             term=term,
             academic_year=academic_year,
             amount_due=amount_per_installment,

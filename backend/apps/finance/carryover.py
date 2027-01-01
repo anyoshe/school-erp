@@ -70,22 +70,30 @@ def close_prior_open_invoices(
     exclude_year: str,
     exclude_term: str,
     target_invoice_number: str,
+    source_invoice_ids=None,
     user=None,
 ) -> Decimal:
     """
-    Mark prior unpaid invoices as settled via TRANSFER into the new period invoice.
-    Returns total balance closed (should match student_outstanding with same excludes).
+    Settle source invoices via TRANSFER into the new period invoice.
+
+    When source_invoice_ids is omitted, close invoices outside the target period.
+    When provided, close only those exact invoices, including ones from the target
+    year/term that belonged to a previous class or structure.
     """
     from .models import Invoice, Payment
 
-    qs = (
-        Invoice.objects.filter(
-            school_id=student.school_id,
-            student__admission_number__iexact=(student.admission_number or "").strip(),
-            is_paid=False,
-        )
-        .exclude(academic_year=str(exclude_year)[:9], term=str(exclude_term)[:20])
+    qs = Invoice.objects.filter(
+        school_id=student.school_id,
+        student__admission_number__iexact=(student.admission_number or "").strip(),
+        is_paid=False,
     )
+    if source_invoice_ids is not None:
+        qs = qs.filter(pk__in=source_invoice_ids)
+    else:
+        qs = qs.exclude(
+            academic_year=str(exclude_year)[:9],
+            term=str(exclude_term)[:20],
+        )
     closed = Decimal("0")
     for old_inv in qs:
         bal = Decimal(str(old_inv.balance or 0))
@@ -154,6 +162,8 @@ def carry_forward_outstanding(
     *,
     academic_year: str,
     term: str,
+    outstanding_amount: Decimal | None = None,
+    source_invoice_ids=None,
     note: str = "",
     user=None,
     close_source_invoices: bool = True,
@@ -164,16 +174,22 @@ def carry_forward_outstanding(
 
     Preferred: pass fold_into_invoice = the new term Invoice so one bill shows
     structure total + balance brought forward.
+    An explicit outstanding_amount/source_invoice_ids pair preserves a snapshot
+    when invoice generation changes the source invoices before carry-over.
 
     Legacy: if fold_into_invoice is None, creates a standalone arrears invoice
     (kept for opening-balance tools).
     """
     from .models import Invoice, InvoiceLine, Payment, StudentFeeAssignment
 
-    amount = student_outstanding(
-        student,
-        exclude_year=str(academic_year or "") or None,
-        exclude_term=str(term or "") or None,
+    amount = (
+        student_outstanding(
+            student,
+            exclude_year=str(academic_year or "") or None,
+            exclude_term=str(term or "") or None,
+        )
+        if outstanding_amount is None
+        else max(Decimal("0"), Decimal(str(outstanding_amount or 0)))
     )
     if amount <= 0:
         return None
@@ -186,6 +202,7 @@ def carry_forward_outstanding(
                 exclude_year=str(academic_year or ""),
                 exclude_term=str(term or ""),
                 target_invoice_number=target.invoice_number,
+                source_invoice_ids=source_invoice_ids,
                 user=user,
             )
         attach_balance_brought_forward(
@@ -240,6 +257,7 @@ def carry_forward_outstanding(
             exclude_year=str(academic_year or ""),
             exclude_term=str(term or ""),
             target_invoice_number=inv.invoice_number,
+            source_invoice_ids=source_invoice_ids,
             user=user,
         )
 
