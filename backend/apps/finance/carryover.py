@@ -287,6 +287,20 @@ def find_primary_open_invoice(student, *, academic_year=None, term=None):
     return qs.first()
 
 
+def _is_opening_invoice(inv) -> bool:
+    term = (getattr(inv, "term", None) or "").strip().lower()
+    return term in ("opening", "arrears", "bf", "b/f", "balance brought forward")
+
+
+def _real_payments_qs(invoice_ids):
+    """Cash-like receipts only — TRANSFER is internal and must not reduce student debt."""
+    from .models import Payment
+
+    return Payment.objects.filter(invoice_id__in=invoice_ids).exclude(
+        payment_method__iexact="TRANSFER"
+    )
+
+
 @transaction.atomic
 def unify_open_invoices_for_student(
     student,
@@ -295,66 +309,127 @@ def unify_open_invoices_for_student(
     term=None,
     user=None,
     note: str = "",
+    include_paid_opening: bool = True,
 ):
     """
-    Merge all unpaid invoices for this admission number into one primary invoice.
+    Merge open invoices for this admission number into ONE primary structure bill.
 
-    Line items are copied onto the primary; other open invoices are closed via
-    TRANSFER so the list shows a single pending balance.
+    Opening / arrears invoices contribute their *unpaid balance* to amount_due on
+    the primary (not to amount_paid). Internal TRANSFER settlements close the
+    secondary invoices but never count as money the student paid.
     """
     from .models import Invoice, InvoiceLine, Payment
 
-    open_qs = list(
-        invoices_for_admission(student)
-        .filter(is_paid=False)
-        .select_for_update()
-        .order_by("generated_at", "id")
-    )
-    if len(open_qs) <= 1:
-        return open_qs[0] if open_qs else None
+    adm = (getattr(student, "admission_number", None) or "").strip()
+    base = invoices_for_admission(student).select_for_update()
+
+    open_qs = list(base.filter(is_paid=False).order_by("generated_at", "id"))
+    # Also pull paid Opening invoices that still exist as clutter (already "paid"
+    # by a bad TRANSFER) so we can fold residual and remove them.
+    extra_opening = []
+    if include_paid_opening:
+        extra_opening = list(
+            base.filter(is_paid=True)
+            .filter(term__iexact="Opening")
+            .order_by("generated_at", "id")
+        )
+
+    candidates = open_qs + [i for i in extra_opening if i not in open_qs]
+    if not candidates:
+        return None
 
     primary = find_primary_open_invoice(
         student, academic_year=academic_year, term=term
     )
-    if primary is None or primary not in open_qs:
-        primary = open_qs[0]
+    # Prefer a non-Opening open invoice as primary
+    if primary is None or _is_opening_invoice(primary):
+        for inv in open_qs:
+            if not _is_opening_invoice(inv):
+                primary = inv
+                break
+    if primary is None:
+        primary = open_qs[0] if open_qs else candidates[0]
 
-    for inv in open_qs:
+    merged_ids = []
+    for inv in candidates:
         if inv.id == primary.id:
             continue
-        # Move lines onto primary
-        for line in InvoiceLine.objects.filter(invoice=inv):
-            InvoiceLine.objects.create(
-                invoice=primary,
-                item=line.item,
-                description=(line.description or "")[:200],
-                amount=line.amount,
-            )
-            primary.amount_due = Decimal(str(primary.amount_due or 0)) + Decimal(
-                str(line.amount or 0)
-            )
-        bal = Decimal(str(inv.balance or 0))
+        # Outstanding on this secondary (ignore bogus TRANSFER-paid state for Opening)
+        due = Decimal(str(inv.amount_due or 0))
+        real_paid = _real_payments_qs([inv.id]).aggregate(t=Sum("amount"))["t"] or Decimal("0")
+        bal = max(Decimal("0"), due - Decimal(str(real_paid)))
+        if bal <= 0 and not _is_opening_invoice(inv):
+            # Fully paid by real money — leave alone
+            continue
+
         if bal > 0:
+            from django.db.models import Q
+
+            already = (
+                InvoiceLine.objects.filter(invoice=primary)
+                .filter(
+                    Q(description__icontains="opening")
+                    | Q(description__icontains="brought forward")
+                    | Q(description__icontains=str(inv.invoice_number))
+                    | Q(item__name__icontains="brought forward")
+                )
+                .aggregate(t=Sum("amount"))["t"]
+                or Decimal("0")
+            )
+            already = Decimal(str(already))
+            to_add = bal
+            if _is_opening_invoice(inv) and already >= bal:
+                to_add = Decimal("0")
+            elif _is_opening_invoice(inv) and already > 0:
+                to_add = max(Decimal("0"), bal - already)
+            if to_add > 0:
+                attach_balance_brought_forward(
+                    primary,
+                    to_add,
+                    note=(
+                        note
+                        or f"Merged from {inv.invoice_number} ({inv.term} {inv.academic_year})"
+                    ),
+                    user=user,
+                )
+
+        # Close secondary without counting as student payment
+        # Remove non-TRANSFER payments stay on secondary for audit; TRANSFER closes gap
+        still = max(
+            Decimal("0"),
+            Decimal(str(inv.amount_due or 0)) - Decimal(str(inv.amount_paid or 0)),
+        )
+        if still > 0:
             Payment.objects.create(
                 school=student.school,
                 invoice=inv,
-                amount=bal,
+                amount=still,
                 payment_method="TRANSFER",
                 reference_number=f"UNIFY-{primary.invoice_number}"[:100],
                 notes=(note or f"Unified into {primary.invoice_number}")[:255],
             )
-        else:
-            inv.is_paid = True
-            inv.balance = Decimal("0")
-            inv.save(update_fields=["is_paid", "balance"])
+        inv.refresh_from_db()
+        inv.amount_paid = Decimal(str(inv.amount_due or 0))
+        inv.balance = Decimal("0")
+        inv.is_paid = True
+        inv.save(update_fields=["amount_paid", "balance", "is_paid"])
+        merged_ids.append(str(inv.invoice_number))
 
+    # Strip TRANSFER payments wrongly applied to the primary (phantom "paid")
+    Payment.objects.filter(invoice=primary, payment_method__iexact="TRANSFER").delete()
+
+    # amount_paid on primary = real receipts only
+    real = _real_payments_qs([primary.id]).aggregate(t=Sum("amount"))["t"] or Decimal("0")
+    primary.amount_paid = Decimal(str(real))
     primary.balance = max(
         Decimal("0"),
-        Decimal(str(primary.current_total_due or 0))
-        - Decimal(str(primary.amount_paid or 0)),
+        Decimal(str(primary.current_total_due or 0)) - primary.amount_paid,
     )
     primary.is_paid = primary.balance == 0
-    primary.save(update_fields=["amount_due", "balance", "is_paid"])
+    if not primary.is_paid:
+        primary.paid_at = None
+    primary.save(update_fields=["amount_paid", "balance", "is_paid", "paid_at"])
+
     reconcile_admission_invoice_balances(student)
     primary.refresh_from_db()
     return primary
@@ -378,9 +453,13 @@ def reconcile_admission_invoice_balances(student):
         )
         .order_by("generated_at", "id")
     )
-    total_payments = Payment.objects.filter(invoice__in=invoices).aggregate(
-        total=Sum("amount")
-    )["total"] or Decimal("0")
+    # TRANSFER is internal (merge/carry) — not money the parent paid
+    total_payments = (
+        Payment.objects.filter(invoice__in=invoices)
+        .exclude(payment_method__iexact="TRANSFER")
+        .aggregate(total=Sum("amount"))["total"]
+        or Decimal("0")
+    )
     remaining = Decimal(str(total_payments))
 
     for invoice in invoices:

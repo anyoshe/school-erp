@@ -3,7 +3,10 @@ from django.core.management.base import BaseCommand
 
 
 class Command(BaseCommand):
-    help = "Unify open invoices by admission number (one pending invoice per learner)"
+    help = (
+        "Unify open invoices by admission number. Opening balances fold into the "
+        "structure/term invoice as unpaid due (not as amount paid). TRANSFER is internal."
+    )
 
     def add_arguments(self, parser):
         parser.add_argument("--school-id", default="")
@@ -12,7 +15,6 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         from apps.finance.carryover import (
-            find_primary_open_invoice,
             invoices_for_admission,
             unify_open_invoices_for_student,
         )
@@ -40,12 +42,16 @@ class Command(BaseCommand):
                 if not key[1] or key in seen:
                     continue
                 seen.add(key)
-                open_count = invoices_for_admission(student).filter(is_paid=False).count()
-                if open_count <= 1:
+                inv_qs = invoices_for_admission(student)
+                open_count = inv_qs.filter(is_paid=False).count()
+                opening_count = inv_qs.filter(term__iexact="Opening").count()
+                if open_count <= 1 and opening_count == 0:
+                    continue
+                if open_count <= 1 and opening_count <= 1 and open_count + opening_count <= 1:
                     continue
                 self.stdout.write(
                     f"{'[dry] ' if dry else ''}{school.name} {student.admission_number} "
-                    f"{student.first_name} open={open_count}"
+                    f"{student.first_name} open={open_count} opening_rows={opening_count}"
                 )
                 if dry:
                     fixed += 1
@@ -54,6 +60,7 @@ class Command(BaseCommand):
                 fixed += 1
                 if inv:
                     self.stdout.write(
-                        f"  → {inv.invoice_number} due={inv.amount_due} bal={inv.balance}"
+                        f"  → {inv.invoice_number} due={inv.amount_due} "
+                        f"paid={inv.amount_paid} bal={inv.balance}"
                     )
-        self.stdout.write(self.style.SUCCESS(f"Done unified_candidates={fixed}"))
+        self.stdout.write(self.style.SUCCESS(f"Done unified={fixed}"))
