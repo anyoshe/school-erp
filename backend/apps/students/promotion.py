@@ -8,6 +8,12 @@ from django.db import transaction
 
 
 def next_grade_level(grade):
+    """Next grade by GradeLevel.order (lowest order greater than current).
+
+    Play Group → PP1 only works if PP1.order is the next value after Play Group.
+    If PP1 is missing or PP2 has a lower order than PP1, promotion skips to PP2.
+    Fix grade order under Academics → Classes / grade levels.
+    """
     if not grade:
         return None
     from apps.academics.models import GradeLevel
