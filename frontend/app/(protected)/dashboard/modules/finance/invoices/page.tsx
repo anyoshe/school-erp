@@ -273,12 +273,12 @@ ${html}
   const filteredInvoices = applyFilters();
 
   const stats = {
-    total: invoices.reduce((sum, inv) => sum + parseFloat(inv.amount_due.toString()), 0),
-    paid: invoices.reduce((sum, inv) => sum + parseFloat(inv.amount_paid.toString()), 0),
-    outstanding: invoices.reduce((sum, inv) => sum + parseFloat(inv.balance.toString()), 0),
-    overdue: invoices
+    total: filteredInvoices.reduce((sum, inv) => sum + Number(inv.amount_due || 0), 0),
+    paid: filteredInvoices.reduce((sum, inv) => sum + Number(inv.amount_paid || 0), 0),
+    outstanding: filteredInvoices.reduce((sum, inv) => sum + Number(inv.balance || 0), 0),
+    overdue: filteredInvoices
       .filter((inv) => !inv.is_paid && new Date(inv.due_date) < new Date())
-      .reduce((sum, inv) => sum + parseFloat(inv.balance.toString()), 0),
+      .reduce((sum, inv) => sum + Number(inv.balance || 0), 0),
   };
 
   const handleViewDetails = async (invoiceId: string) => {
@@ -378,6 +378,9 @@ ${html}
           </CardContent>
         </Card>
       </div>
+      <p className="text-sm text-muted-foreground">
+        Totals reflect the invoices matching the search, status, term, and year filters.
+      </p>
 
       {/* Filters */}
       <Card>

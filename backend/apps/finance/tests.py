@@ -13,6 +13,7 @@ from apps.finance.models import (
     FeeStructure,
     FeeStructureItem,
     Invoice,
+    InvoiceLine,
     Payment,
     StudentFeeAssignment,
 )
@@ -206,6 +207,7 @@ class ReturningBillingCarryoverTests(TestCase):
             name="Tuition",
         )
         item = FeeItem.objects.create(category=category, name="Tuition")
+        self.tuition_item = item
         self.previous_structure = FeeStructure.objects.create(
             school=self.school,
             name="Previous grade fees",
@@ -291,6 +293,12 @@ class ReturningBillingCarryoverTests(TestCase):
         self.assertEqual(self.old_invoice.balance, 0)
         self.assertEqual(current_invoice.amount_due, 1600)
         self.assertEqual(
+            current_invoice.lines.filter(item=self.tuition_item).values_list(
+                "amount", flat=True
+            ).get(),
+            1200,
+        )
+        self.assertEqual(
             current_invoice.lines.filter(
                 description__icontains="Balance brought forward"
             ).values_list("amount", flat=True).get(),
@@ -319,7 +327,38 @@ class ReturningBillingCarryoverTests(TestCase):
         self.assertEqual(selected.pk, new_invoice.pk)
 
     def test_lists_a_student_as_already_billed_for_the_structure_period(self):
+        InvoiceLine.objects.create(
+            invoice=self.old_invoice,
+            item=self.tuition_item,
+            description="Tuition",
+            amount=500,
+        )
+
         self.assertTrue(
+            has_invoice_for_structure_period(
+                self.assignment,
+                self.current_structure,
+                "2026",
+            )
+        )
+
+    def test_arrears_only_invoice_does_not_count_as_structure_billing(self):
+        arrears_category = FeeCategory.objects.create(
+            school=self.school,
+            name="Arrears / Balance Brought Forward",
+        )
+        arrears_item = FeeItem.objects.create(
+            category=arrears_category,
+            name="Balance brought forward",
+        )
+        InvoiceLine.objects.create(
+            invoice=self.old_invoice,
+            item=arrears_item,
+            description="Arrears carried into 2026 (PROMOTE)",
+            amount=400,
+        )
+
+        self.assertFalse(
             has_invoice_for_structure_period(
                 self.assignment,
                 self.current_structure,
@@ -361,6 +400,12 @@ class ReturningBillingCarryoverTests(TestCase):
             1,
         )
         self.assertEqual(new_invoice.amount_due, 1600)
+        self.assertEqual(
+            new_invoice.lines.filter(item=self.tuition_item).values_list(
+                "amount", flat=True
+            ).get(),
+            1200,
+        )
         self.assertEqual(
             new_invoice.lines.filter(
                 description__icontains="Balance brought forward"

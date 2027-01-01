@@ -31,6 +31,13 @@ type Structure = {
   academic_year?: string;
 };
 
+type ReturningBillingResponse = {
+  billed: number;
+  results: unknown[];
+  errors: Array<{ student_id: string; detail: string }>;
+  structure?: { name?: string };
+};
+
 function asList(data: unknown): any[] {
   if (Array.isArray(data)) return data;
   if (data && typeof data === "object") {
@@ -173,7 +180,7 @@ export default function ReturningStudentsBillingPage() {
     }
     setBilling(true);
     try {
-      const { data } = await api.post(
+      const { data } = await api.post<ReturningBillingResponse>(
         "/finance/returning-students/bill/",
         {
           student_ids: selectedIds,
@@ -187,10 +194,22 @@ export default function ReturningStudentsBillingPage() {
           headers: currentSchool?.id ? { "X-School-ID": String(currentSchool.id) } : undefined,
         }
       );
-      toast.success(
-        `Billed ${data.billed} learner(s)` +
-          (data.structure?.name ? ` · ${data.structure.name}` : "")
-      );
+      if (data.errors?.length) {
+        const details = data.errors
+          .slice(0, 2)
+          .map((error) => error.detail)
+          .filter(Boolean)
+          .join(" · ");
+        toast.error(
+          `Billed ${data.billed} learner(s); ${data.errors.length} failed` +
+            (details ? `: ${details}` : "")
+        );
+      } else {
+        toast.success(
+          `Billed ${data.billed} learner(s)` +
+            (data.structure?.name ? ` · ${data.structure.name}` : "")
+        );
+      }
       await loadRows();
     } catch (e: any) {
       toast.error(e?.response?.data?.detail || "Billing failed");
@@ -422,7 +441,7 @@ export default function ReturningStudentsBillingPage() {
                         {r.already_billed ? (
                           <span className="text-emerald-700">Already invoiced</span>
                         ) : r.needs_billing ? (
-                          <span className="text-amber-700">Needs structure</span>
+                          <span className="text-amber-700">Needs billing</span>
                         ) : (
                           r.structure_name || "—"
                         )}

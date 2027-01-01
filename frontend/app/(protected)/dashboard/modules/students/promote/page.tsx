@@ -134,9 +134,20 @@ export default function PromoteStudentsPage() {
         { headers }
       );
       const n = res.data?.count ?? 0;
-      const errs = res.data?.errors?.length || 0;
-      toast.success(`Processed ${n} student(s)` + (errs ? ` · ${errs} error(s)` : ""));
-      if (errs) console.warn(res.data.errors);
+      const errors = Array.isArray(res.data?.errors) ? res.data.errors : [];
+      if (errors.length) {
+        const details = errors
+          .slice(0, 2)
+          .map((error: { error?: string }) => error.error)
+          .filter(Boolean)
+          .join(" · ");
+        toast.error(
+          `Processed ${n} student(s); ${errors.length} failed` +
+            (details ? `: ${details}` : "")
+        );
+      } else {
+        toast.success(`Processed ${n} student(s)`);
+      }
       qc.invalidateQueries({ queryKey: ["students-promote"] });
       setSelected({});
     } catch (e: any) {

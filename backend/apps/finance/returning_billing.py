@@ -17,15 +17,18 @@ def has_invoice_for_structure_period(assignment, structure, academic_year):
     if str(structure.academic_year or "") != str(academic_year or ""):
         return False
 
-    from apps.finance.models import Invoice
+    from apps.finance.models import InvoiceLine
 
-    return Invoice.objects.filter(
-        school_id=assignment.student.school_id,
-        student__admission_number__iexact=(
+    return InvoiceLine.objects.filter(
+        invoice__school_id=assignment.student.school_id,
+        invoice__student__admission_number__iexact=(
             assignment.student.admission_number or ""
         ).strip(),
-        academic_year=str(academic_year)[:9],
-        term=str(structure.period_name)[:20],
+        invoice__academic_year=str(academic_year)[:9],
+        invoice__term=str(structure.period_name)[:20],
+        item__isnull=False,
+    ).exclude(
+        item__category__name__iexact="Arrears / Balance Brought Forward"
     ).exists()
 
 
@@ -118,10 +121,7 @@ class ReturningStudentsView(APIView):
                 structure,
                 year.name,
             )
-            needs_billing = not matched and not already_billed
-            # Also need billing if no structure at all
-            if structure is None:
-                needs_billing = True
+            needs_billing = not already_billed
             if only_unbilled and not needs_billing:
                 return None
             outstanding = student_outstanding(s)
