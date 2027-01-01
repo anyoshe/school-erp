@@ -415,6 +415,14 @@ def unify_open_invoices_for_student(
         inv.save(update_fields=["amount_paid", "balance", "is_paid"])
         merged_ids.append(str(inv.invoice_number))
 
+        # Opening rows only clutter the list once folded — delete if no real receipt
+        if _is_opening_invoice(inv):
+            has_real = _real_payments_qs([inv.id]).exists()
+            if not has_real:
+                Payment.objects.filter(invoice=inv).delete()
+                InvoiceLine.objects.filter(invoice=inv).delete()
+                inv.delete()
+
     # Strip TRANSFER payments wrongly applied to the primary (phantom "paid")
     Payment.objects.filter(invoice=primary, payment_method__iexact="TRANSFER").delete()
 
@@ -453,24 +461,49 @@ def reconcile_admission_invoice_balances(student):
         )
         .order_by("generated_at", "id")
     )
-    # TRANSFER is internal (merge/carry) — not money the parent paid
-    total_payments = (
+    # Real receipts only reduce student debt. TRANSFER closes invoices internally
+    # (merge/carry) and must not reopen them as unpaid.
+    total_real = (
         Payment.objects.filter(invoice__in=invoices)
         .exclude(payment_method__iexact="TRANSFER")
         .aggregate(total=Sum("amount"))["total"]
         or Decimal("0")
     )
-    remaining = Decimal(str(total_payments))
+    remaining = Decimal(str(total_real))
 
     for invoice in invoices:
         due = Decimal(str(invoice.current_total_due or 0))
-        applied = min(due, remaining)
-        remaining -= applied
-        invoice.amount_paid = applied
-        invoice.balance = max(Decimal("0"), due - applied)
-        invoice.is_paid = invoice.balance == 0
-        if not invoice.is_paid:
-            invoice.paid_at = None
+        transfer_on_inv = (
+            Payment.objects.filter(invoice=invoice, payment_method__iexact="TRANSFER")
+            .aggregate(total=Sum("amount"))["total"]
+            or Decimal("0")
+        )
+        transfer_on_inv = Decimal(str(transfer_on_inv))
+
+        # Prefer applying real money oldest-first
+        applied_real = min(due, remaining)
+        remaining -= applied_real
+
+        # If TRANSFER covers the rest, invoice is settled internally
+        covered = applied_real + transfer_on_inv
+        if covered >= due and due > 0:
+            invoice.amount_paid = due  # fully settled (real + internal)
+            invoice.balance = Decimal("0")
+            invoice.is_paid = True
+        else:
+            invoice.amount_paid = applied_real
+            invoice.balance = max(Decimal("0"), due - applied_real)
+            invoice.is_paid = invoice.balance == 0
+            if not invoice.is_paid:
+                invoice.paid_at = None
         invoice.save(update_fields=["amount_paid", "balance", "is_paid", "paid_at", "school"])
 
-    return max(Decimal("0"), sum((Decimal(str(i.current_total_due or 0)) for i in invoices), Decimal("0")) - Decimal(str(total_payments)))
+    open_bal = sum(
+        (
+            Decimal(str(i.current_total_due or 0)) - Decimal(str(i.amount_paid or 0))
+            for i in invoices
+            if not i.is_paid
+        ),
+        Decimal("0"),
+    )
+    return max(Decimal("0"), open_bal)
