@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { Loader2, Scale } from "lucide-react";
+import { Check, Loader2, Scale, X } from "lucide-react";
 import api from "@/utils/api";
 import { useCurrentSchool } from "@/contexts/CurrentSchoolContext";
 import { Button } from "@/components/ui/button";
@@ -89,6 +89,16 @@ export default function OpeningBalancesPage() {
       .slice(0, 80);
   }, [students, q]);
 
+  const selectedStudent = useMemo(
+    () => students.find((s) => String(s.id) === String(studentId)) || null,
+    [students, studentId]
+  );
+
+  const clearSelection = () => {
+    setStudentId("");
+    setQ("");
+  };
+
   const submit = async () => {
     if (!studentId) return toast.error("Select a student");
     const n = Number(amount);
@@ -145,37 +155,72 @@ export default function OpeningBalancesPage() {
           </CardHeader>
           <CardContent className="space-y-3">
             <div>
-              <Label className="text-xs">Search student</Label>
-              <Input
-                className="mt-1"
-                placeholder="Name or admission number"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-              />
-            </div>
-            <div className="max-h-48 overflow-y-auto rounded-lg border divide-y">
-              {loading ? (
-                <p className="p-3 text-sm text-muted-foreground flex items-center gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" /> Loading…
-                </p>
-              ) : filtered.length === 0 ? (
-                <p className="p-3 text-sm text-muted-foreground">No students match.</p>
-              ) : (
-                filtered.map((s) => (
-                  <button
-                    key={s.id}
+              <Label className="text-xs">Student *</Label>
+              {selectedStudent ? (
+                <div className="mt-1 flex items-start gap-3 rounded-xl border-2 border-violet-500 bg-violet-50 px-3 py-3">
+                  <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-600 text-white">
+                    <Check className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-medium uppercase tracking-wide text-violet-700">
+                      Selected
+                    </p>
+                    <p className="truncate text-base font-semibold text-foreground">
+                      {studentName(selectedStudent)}
+                    </p>
+                    <p className="text-sm text-muted-foreground">
+                      {selectedStudent.admission_number || "No admission #"} ·{" "}
+                      {className(selectedStudent)}
+                    </p>
+                  </div>
+                  <Button
                     type="button"
-                    onClick={() => setStudentId(s.id)}
-                    className={`w-full text-left px-3 py-2 text-sm hover:bg-muted/50 ${
-                      studentId === s.id ? "bg-violet-50" : ""
-                    }`}
+                    variant="ghost"
+                    size="sm"
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
+                    onClick={clearSelection}
+                    title="Change student"
                   >
-                    <span className="font-medium">{studentName(s)}</span>
-                    <span className="text-muted-foreground ml-2 text-xs">
-                      {s.admission_number || "—"} · {className(s)}
-                    </span>
-                  </button>
-                ))
+                    <X className="h-4 w-4 mr-1" />
+                    Change
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <Input
+                    className="mt-1"
+                    placeholder="Search name or admission number"
+                    value={q}
+                    onChange={(e) => setQ(e.target.value)}
+                    autoFocus
+                  />
+                  <div className="mt-2 max-h-48 overflow-y-auto rounded-lg border divide-y">
+                    {loading ? (
+                      <p className="p-3 text-sm text-muted-foreground flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+                      </p>
+                    ) : filtered.length === 0 ? (
+                      <p className="p-3 text-sm text-muted-foreground">No students match.</p>
+                    ) : (
+                      filtered.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => {
+                            setStudentId(s.id);
+                            setQ("");
+                          }}
+                          className="w-full text-left px-3 py-2 text-sm hover:bg-violet-50"
+                        >
+                          <span className="font-medium">{studentName(s)}</span>
+                          <span className="text-muted-foreground ml-2 text-xs">
+                            {s.admission_number || "—"} · {className(s)}
+                          </span>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </>
               )}
             </div>
 
