@@ -62,6 +62,7 @@ export default function ReturningStudentsBillingPage() {
   const [loading, setLoading] = useState(false);
   const [billing, setBilling] = useState(false);
   const [yearName, setYearName] = useState("");
+  const [listHint, setListHint] = useState("");
 
   const loadMeta = useCallback(async () => {
     try {
@@ -90,15 +91,18 @@ export default function ReturningStudentsBillingPage() {
           academic_year: yearId,
           grade_level: gradeId || undefined,
           only_unbilled: onlyUnbilled ? 1 : 0,
+          include_clearance: 1,
         },
         headers: currentSchool?.id ? { "X-School-ID": String(currentSchool.id) } : undefined,
       });
       setRows(data.results || []);
       setYearName(data.academic_year?.name || "");
+      setListHint(data.hint || "");
       setSelected({});
     } catch (e: any) {
       toast.error(e?.response?.data?.detail || "Could not load returning students");
       setRows([]);
+      setListHint(e?.response?.data?.detail || "");
     } finally {
       setLoading(false);
     }
@@ -391,7 +395,8 @@ export default function ReturningStudentsBillingPage() {
                 ) : filtered.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="px-3 py-10 text-center text-muted-foreground">
-                      No returning learners match. Promote first, or turn off “only need new-grade structure”.
+                      {listHint ||
+                        "No learners listed. Try: correct school in switcher, pick the right academic year, filter by PP1 grade, or turn off “Only need new-grade structure”. Learners on clearance are included."}
                     </td>
                   </tr>
                 ) : (

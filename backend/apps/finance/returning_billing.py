@@ -24,10 +24,9 @@ class ReturningStudentsView(APIView):
         if not school:
             return Response({"detail": "No school selected"}, status=400)
 
-        from apps.academics.models import AcademicYear, GradeLevel
+        from apps.academics.models import AcademicYear
         from apps.finance.carryover import student_outstanding
-        from apps.finance.models import StudentFeeAssignment
-        from apps.students.models import Enrollment
+        from apps.students.models import Enrollment, Student
 
         year_id = request.query_params.get("academic_year")
         grade_id = request.query_params.get("grade_level")
@@ -36,6 +35,14 @@ class ReturningStudentsView(APIView):
             "true",
             "yes",
         )
+        # Include clearance so promoted learners still on clearance can be billed
+        include_clearance = str(
+            request.query_params.get("include_clearance") or "1"
+        ).lower() in ("1", "true", "yes")
+
+        statuses = ["ACTIVE"]
+        if include_clearance:
+            statuses.append("PENDING_CLEARANCE")
 
         year = None
         if year_id:
@@ -43,58 +50,121 @@ class ReturningStudentsView(APIView):
         if not year:
             year = AcademicYear.objects.filter(school=school, is_active=True).first()
         if not year:
-            return Response({"detail": "No academic year found"}, status=400)
+            year = (
+                AcademicYear.objects.filter(school=school)
+                .order_by("-start_date", "-id")
+                .first()
+            )
+        if not year:
+            return Response(
+                {
+                    "detail": "No academic year found. Create one under Academics first.",
+                    "count": 0,
+                    "results": [],
+                    "hint": "no_academic_year",
+                },
+                status=400,
+            )
+
+        def row_from_student(s, grade, enrollment_id=None):
+            assignment = getattr(s, "fee_assignment", None)
+            structure = getattr(assignment, "fee_structure", None) if assignment else None
+            structure_grade_id = (
+                getattr(structure, "grade_level_id", None) if structure else None
+            )
+            grade_pk = getattr(grade, "id", None) or grade
+            grade_name = getattr(grade, "name", "") if grade is not None else ""
+            if grade is None and getattr(s, "current_class", None):
+                grade_pk = s.current_class_id
+                grade_name = getattr(s.current_class, "name", "") or ""
+            matched = bool(structure and structure_grade_id and structure_grade_id == grade_pk)
+            needs_billing = not matched
+            # Also need billing if no structure at all
+            if structure is None:
+                needs_billing = True
+            if only_unbilled and not needs_billing:
+                return None
+            outstanding = student_outstanding(s)
+            return {
+                "student_id": str(s.id),
+                "admission_number": s.admission_number or "",
+                "name": f"{s.first_name or ''} {s.last_name or ''}".strip(),
+                "status": s.status,
+                "grade_id": grade_pk,
+                "grade_name": grade_name,
+                "enrollment_id": str(enrollment_id) if enrollment_id else None,
+                "has_matching_structure": matched,
+                "structure_name": structure.name if structure else None,
+                "structure_id": str(structure.id) if structure else None,
+                "outstanding": float(outstanding),
+                "needs_billing": needs_billing,
+            }
 
         enr = (
             Enrollment.objects.filter(
                 student__school=school,
                 academic_year=year,
-                student__status="ACTIVE",
+                student__status__in=statuses,
             )
             .select_related(
                 "student",
                 "grade_level",
+                "student__current_class",
                 "student__fee_assignment",
                 "student__fee_assignment__fee_structure",
                 "student__fee_assignment__fee_structure__grade_level",
             )
-            .order_by("grade_level__order", "student__last_name", "student__first_name")
+            .order_by(
+                "grade_level__order",
+                "student__last_name",
+                "student__first_name",
+            )
         )
         if grade_id:
             enr = enr.filter(grade_level_id=grade_id)
 
         rows = []
+        seen = set()
         for e in enr[:500]:
-            s = e.student
-            assignment = getattr(s, "fee_assignment", None)
-            structure = getattr(assignment, "fee_structure", None) if assignment else None
-            structure_grade_id = getattr(structure, "grade_level_id", None) if structure else None
-            matched = bool(structure and structure_grade_id == e.grade_level_id)
-            needs_billing = not matched
-            if only_unbilled and not needs_billing:
-                continue
-            outstanding = student_outstanding(s)
-            rows.append(
-                {
-                    "student_id": str(s.id),
-                    "admission_number": s.admission_number or "",
-                    "name": f"{s.first_name or ''} {s.last_name or ''}".strip(),
-                    "grade_id": e.grade_level_id,
-                    "grade_name": e.grade_level.name if e.grade_level_id else "",
-                    "enrollment_id": str(e.id),
-                    "has_matching_structure": matched,
-                    "structure_name": structure.name if structure else None,
-                    "structure_id": str(structure.id) if structure else None,
-                    "outstanding": float(outstanding),
-                    "needs_billing": needs_billing,
-                }
+            r = row_from_student(e.student, e.grade_level, e.id)
+            if r:
+                rows.append(r)
+                seen.add(e.student_id)
+
+        # Fallback: promoted learners may have current_class set but no Enrollment
+        # row for the selected year (year mismatch / incomplete promote).
+        if not rows or True:
+            stu_qs = (
+                Student.objects.filter(school=school, status__in=statuses)
+                .select_related(
+                    "current_class",
+                    "fee_assignment",
+                    "fee_assignment__fee_structure",
+                    "fee_assignment__fee_structure__grade_level",
+                )
+                .order_by("last_name", "first_name")
             )
+            if grade_id:
+                stu_qs = stu_qs.filter(current_class_id=grade_id)
+            for s in stu_qs[:500]:
+                if s.id in seen:
+                    continue
+                r = row_from_student(s, s.current_class, None)
+                if r:
+                    rows.append(r)
+                    seen.add(s.id)
+
+        # Stable sort by grade name then name
+        rows.sort(key=lambda r: (r.get("grade_name") or "", r.get("name") or ""))
 
         return Response(
             {
                 "academic_year": {"id": year.id, "name": year.name},
                 "count": len(rows),
                 "results": rows,
+                "hint": None
+                if rows
+                else "No learners found. Check school switcher, academic year, and that students are Active or on Clearance.",
             }
         )
 
@@ -130,12 +200,12 @@ class ReturningStudentsBillView(APIView):
             return Response({"detail": "Fee structure not found"}, status=404)
 
         students = list(
-            Student.objects.filter(school=school, id__in=ids, status="ACTIVE").select_related(
+            Student.objects.filter(school=school, id__in=ids, status__in=["ACTIVE", "PENDING_CLEARANCE"]).select_related(
                 "fee_assignment"
             )
         )
         if not students:
-            return Response({"detail": "No matching active students"}, status=400)
+            return Response({"detail": "No matching students (need Active or Pending clearance)"}, status=400)
 
         billed = []
         errors = []
