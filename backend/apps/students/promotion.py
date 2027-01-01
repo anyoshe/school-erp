@@ -8,18 +8,27 @@ from django.db import transaction
 
 
 def next_grade_level(grade):
-    """Next grade by GradeLevel.order (lowest order greater than current).
-
-    Play Group → PP1 only works if PP1.order is the next value after Play Group.
-    If PP1 is missing or PP2 has a lower order than PP1, promotion skips to PP2.
-    Fix grade order under Academics → Classes / grade levels.
-    """
+    """Next grade by order, rejecting tied order values rather than guessing."""
     if not grade:
         return None
     from apps.academics.models import GradeLevel
 
     qs = GradeLevel.objects.filter(school_id=grade.school_id, order__gt=grade.order)
-    return qs.order_by("order").first()
+    if GradeLevel.objects.filter(
+        school_id=grade.school_id, order=grade.order
+    ).exclude(pk=grade.pk).exists():
+        raise ValidationError(
+            f"Cannot promote from {grade.name}: multiple grades use order "
+            f"{grade.order}. Run repair_playgroup_promotion or correct grade orders."
+        )
+
+    next_grade = qs.order_by("order", "pk").first()
+    if next_grade and qs.filter(order=next_grade.order).count() > 1:
+        raise ValidationError(
+            f"Cannot promote from {grade.name}: multiple grades use next order "
+            f"{next_grade.order}. Correct the school's grade orders."
+        )
+    return next_grade
 
 
 @transaction.atomic
